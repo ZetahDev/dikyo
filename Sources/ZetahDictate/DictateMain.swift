@@ -1,4 +1,5 @@
 import Carbon
+import ApplicationServices
 import AppKit
 import SwiftUI
 import Foundation
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popover: NSPopover!
     private var hotKey: HotKey?
     private var controller: DictationController!
+    private var overlay: DictationOverlay!
     private var activityObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,9 +26,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: DictateView(controller: controller, onQuit: { NSApp.terminate(nil) }))
-        controller.onPhaseChange = { [weak self] phase in self?.updateIcon(phase) }
+        overlay = DictationOverlay(controller: controller)
+        controller.onPhaseChange = { [weak self] phase in
+            self?.updateIcon(phase)
+            self?.overlay.update(phase)
+        }
         hotKey = HotKey { [weak self] in
-            Task { @MainActor in self?.controller.toggle() }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.popover.isShown { self.popover.performClose(nil) }
+                self.controller.toggle()
+            }
         }
         let shortcutStatus = hotKey?.register() ?? OSStatus(-1)
         controller.shortcutAvailable = shortcutStatus == noErr
@@ -34,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.controller.refreshPermissions() }
         }
+        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Permission check: accessibility=\(AXIsProcessTrusted(), privacy: .public)")
         controller.warm()
         if !UserDefaults.standard.bool(forKey: "didShowWelcome") {
             UserDefaults.standard.set(true, forKey: "didShowWelcome")

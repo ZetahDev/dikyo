@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 import Translation
+import os
 
 enum OutputLanguage: String, CaseIterable, Identifiable {
     case original, spanish = "es", english = "en"
@@ -33,6 +34,12 @@ final class DictationController: ObservableObject {
     @Published var insertAutomatically: Bool = UserDefaults.standard.object(forKey: "autoInsert") as? Bool ?? true {
         didSet { UserDefaults.standard.set(insertAutomatically, forKey: "autoInsert") }
     }
+    @Published var soundEnabled: Bool = UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
+    }
+    @Published private(set) var overlayResult: InsertionResult?
+    @Published private(set) var overlayHasText = false
+    private let sound = SoundFeedback()
     @Published private(set) var elapsed = 0
     @Published var shortcutAvailable = true
     var onPhaseChange: ((Phase) -> Void)?
@@ -83,11 +90,12 @@ final class DictationController: ObservableObject {
     func start() {
         guard phase == .idle else { return }
         refreshPermissions()
+        overlayResult = nil; overlayHasText = false
         let originalTarget = InsertionTarget.capture()
         generation = UUID()
         let current = generation
-        setPhase(.requesting)
         status = "Preparando micrófono…"
+        setPhase(.requesting)
         Task { [self] in
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard current == generation, phase == .requesting else { return }
@@ -102,6 +110,7 @@ final class DictationController: ObservableObject {
                 elapsed = 0; startedAt = Date()
                 status = "Escuchando…"
                 setPhase(.recording)
+                if soundEnabled { sound.play(.start) }
                 timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                     Task { @MainActor in
                         guard let self, self.phase == .recording else { return }
@@ -120,12 +129,13 @@ final class DictationController: ObservableObject {
         guard phase == .recording else { return }
         timer?.invalidate(); timer = nil
         let recording = capture.stop(), destination = target
+        if soundEnabled { sound.play(.stop) }
         target = nil
         let sourceLanguage = language, requestedOutput = output
         let shouldInsert = insertAutomatically
         let current = generation
-        setPhase(.processing)
         status = "Transcribiendo localmente…"
+        setPhase(.processing)
         Task {
             do {
                 let pcm = try await Task.detached(priority: .userInitiated) { try recording.pcm16k() }.value
@@ -145,18 +155,26 @@ final class DictationController: ObservableObject {
                             final = try await session.translate(text).targetText
                         } catch {
                             guard current == generation else { return }
-                            lastText = text
-                            status = "Traducción no disponible. Se conservó el texto original; prepara los idiomas."
+                            lastText = text; overlayResult = .eventUnavailable; overlayHasText = true
+                            status = "Traducción no disponible. Se conservó el texto original."
                             setPhase(.idle); return
                         }
                     } else {
-                        lastText = text; status = "La traducción requiere macOS 26."; setPhase(.idle); return
+                        lastText = text; overlayResult = .eventUnavailable; overlayHasText = true
+                        status = "La traducción requiere macOS 26."; setPhase(.idle); return
                     }
                 }
                 guard current == generation else { return }
                 lastText = final
-                if shouldInsert && destination?.paste(final) == true { status = "Texto insertado" }
-                else { status = "Texto listo. Puedes copiarlo desde aquí." }
+                refreshPermissions()
+                let result: InsertionResult
+                if !shouldInsert { result = .disabled }
+                else if !accessibilityGranted { result = .noPermission }
+                else { result = destination?.paste(final) ?? .noField }
+                overlayResult = result
+                overlayHasText = result != .inserted
+                status = result.message
+                Logger(subsystem: "com.zetahdev.ZetahDictate", category: "insertion").notice("Final outcome: \(result.rawValue, privacy: .public)")
                 setPhase(.idle)
             } catch {
                 guard current == generation else { return }
@@ -169,7 +187,8 @@ final class DictationController: ObservableObject {
     func cancel() {
         generation = UUID()
         timer?.invalidate(); timer = nil
-        if phase == .recording { _ = capture.stop() }
+        if phase == .recording { _ = capture.stop(); if soundEnabled { sound.play(.stop) } }
+        overlayResult = nil; overlayHasText = false
         target = nil
         status = "Dictado cancelado"
         setPhase(.idle)
@@ -181,5 +200,5 @@ final class DictationController: ObservableObject {
         status = "Copiado al portapapeles"
     }
 
-    func clear() { lastText = ""; status = "Listo para dictar" }
+    func clear() { lastText = ""; overlayHasText = false; overlayResult = nil; status = "Listo para dictar" }
 }

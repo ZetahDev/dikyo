@@ -7,8 +7,8 @@ Aplicación de macOS en Swift y SwiftUI para dictar en cualquier aplicación con
 1. Abre **Zetah Dictate** desde Aplicaciones. La onda de sonido aparece en la barra de menú.
 2. Autoriza el micrófono; para insertar texto permite Accesibilidad. No se necesita permiso de monitorización de entradas.
 3. Haz clic en el campo de texto donde quieres dictar.
-4. Pulsa **Control + Opción + Espacio**, habla y vuelve a pulsarlo para transcribir. También puedes iniciar, detener o cancelar desde la aplicación.
-5. Si el campo original sigue enfocado, se intenta insertar allí; de lo contrario, el resultado permanece en el panel para copiarlo. No se presiona Enter.
+4. Pulsa **Control + Opción + Espacio**, habla y vuelve a pulsarlo para transcribir. También puedes iniciar, detener o cancelar desde la aplicación. La barra flotante inferior informa la fase de grabación o procesamiento sin quitar el foco y permite cancelar o finalizar. Los sonidos de inicio y fin se pueden desactivar.
+5. Si el campo original sigue enfocado, se intenta insertar allí; de lo contrario, aparece una tarjeta inferior con el motivo y el botón Copiar texto. No se presiona Enter.
 
 Selecciona español, inglés, portugués o italiano como idioma de origen. Con macOS 26 o superior puedes elegir español o inglés como idioma de salida y preparar las lenguas de traducción mediante el botón correspondiente. La traducción de Apple es local pero requiere descargar previamente sus modelos. No se inserta automáticamente una traducción fallida; se conserva el original para copiarlo.
 
@@ -32,7 +32,7 @@ swift test -c release
 open "dist/Zetah Dictate.app"
 ```
 
-Abre `Package.swift` en Xcode después del bootstrap. La aplicación utiliza firma local ad hoc; si se distribuye a terceros, preparar firma Developer ID y notarización. Las actualizaciones de binario pueden requerir volver a conceder permisos. No se publica ni se instala automáticamente al iniciar sesión.
+Abre `Package.swift` en Xcode después del bootstrap. La firma es ad hoc por defecto. Para las builds locales de desarrollo usa `SIGNING_IDENTITY=<identidad local de codesign> ./Scripts/build-app.sh` con una identidad Apple Development existente, a fin de conservar una identidad estable entre compilaciones. El cambio de firma puede requerir volver a conceder permisos. Si se distribuye a terceros, preparar firma Developer ID y notarización. No se publica ni se instala automáticamente al iniciar sesión.
 
 ### Componentes
 

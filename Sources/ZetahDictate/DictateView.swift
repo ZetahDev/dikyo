@@ -84,8 +84,9 @@ struct DictateView: View {
                 }
                 Toggle("Insertar texto automáticamente", isOn: $controller.insertAutomatically)
                     .font(.subheadline)
+                Toggle("Avisos sonoros", isOn: $controller.soundEnabled).font(.subheadline)
                 Text("Solo inserta si sigues en el mismo campo. Nunca envía mensajes por ti.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .disabled(busy)
             if !controller.microphoneGranted || !controller.accessibilityGranted {
