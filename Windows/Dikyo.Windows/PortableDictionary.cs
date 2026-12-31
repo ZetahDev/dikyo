@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Dikyo.Windows;
 
@@ -16,7 +15,6 @@ internal static class PortableDictionary
     public const string Format = "dikyo.dictionary";
     public const int Version = 1, MaximumEntries = 500, MaximumBytes = 1_048_576;
     internal sealed record MergeResult(List<VocabularyEntry> Entries, int Added, int Skipped);
-    private static readonly Regex Tokens = new(@"[\p{L}\p{N}_]", RegexOptions.CultureInvariant);
 
     public static string Key(string term)
     {
@@ -33,7 +31,7 @@ internal static class PortableDictionary
             if (term is null || term.Any(c => c < 32 || c is >= '\u007f' and <= '\u009f' || c is '\u2028' or '\u2029'))
                 throw new InvalidDataException("Hay una palabra o frase inválida.");
             var value = term.Trim().Normalize(NormalizationForm.FormC);
-            if (new StringInfo(value).LengthInTextElements > 64 || value.Length > 256 || !Tokens.IsMatch(value))
+            if (new StringInfo(value).LengthInTextElements > 64 || value.Length > 256 || !value.EnumerateRunes().Any(UnicodeWordRules.IsStart))
                 throw new InvalidDataException("Hay una palabra o frase inválida. Usa hasta 64 caracteres.");
             return value;
         }

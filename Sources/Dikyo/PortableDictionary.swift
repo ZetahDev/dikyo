@@ -57,10 +57,23 @@ enum PortableDictionary {
             }) else { throw Failure.invalidEntry }
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
             guard trimmed.count <= 64, trimmed.utf16.count <= 256,
-                  !CorrectionHeuristics.tokens(trimmed).isEmpty else { throw Failure.invalidEntry }
+                  trimmed.unicodeScalars.contains(where: isWordStart) else { throw Failure.invalidEntry }
             return trimmed
         }
         return try Rule(spokenForm: term(spokenForm), spelling: term(spelling))
+    }
+
+    /// Work in Unicode scalars, not UTF-16 units, so supplementary-plane
+    /// letters and numbers are accepted consistently by both clients.
+    private static func isWordStart(_ scalar: UnicodeScalar) -> Bool {
+        if scalar == "_" { return true }
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber:
+            return true
+        default:
+            return false
+        }
     }
 
     private static func validated(_ rules: [Rule]) throws -> [Rule] {

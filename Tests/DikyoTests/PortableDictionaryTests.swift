@@ -10,13 +10,17 @@ final class PortableDictionaryTests: XCTestCase {
 
     func testSharedFixtureAndRoundTrip() throws {
         let fixture = try PortableDictionary.decode(fixture("dictionary-v1.json"))
-        XCTAssertEqual(fixture.count, 5)
+        XCTAssertEqual(fixture.count, 7)
         XCTAssertEqual(fixture[0].spelling, "TinyASR")
         XCTAssertEqual(fixture[2].spelling, "C++")
         XCTAssertEqual(fixture[4].spelling, "Hola ☀️")
+        XCTAssertEqual(fixture[5].spelling, "𝐀𝐈")
+        XCTAssertEqual(fixture[6].spokenForm, "𝐀𝐈")
+        let rules = try PortableDictionary.merge(fixture, into: []).entries
+        XCTAssertEqual(VocabularyRules.apply(rules, to: "bold AI y 𝐀𝐈 y X𝐀𝐈X y 𝐁𝐀𝐈"), "𝐀𝐈 y AI y X𝐀𝐈X y 𝐁𝐀𝐈")
         let existing = VocabularyEntry(spokenForm: "TINI A SR", spelling: "Mi palabra", learned: true)
         let plan = try PortableDictionary.merge(fixture, into: [existing])
-        XCTAssertEqual(plan.added, 4)
+        XCTAssertEqual(plan.added, 6)
         XCTAssertEqual(plan.skipped, 1)
         XCTAssertEqual(plan.entries.first, existing)
         XCTAssertFalse(plan.entries[1].learned)
@@ -70,7 +74,7 @@ final class PortableDictionaryTests: XCTestCase {
         let valid = folder.appendingPathComponent("valid.json")
         try fixture("dictionary-v1.json").write(to: valid)
         store.importDictionary(from: valid)
-        XCTAssertEqual(store.entries.count, 5)
+        XCTAssertEqual(store.entries.count, 7)
         XCTAssertEqual(store.entries[0], original[0])
         let reloaded = VocabularyStore(defaults: defaults)
         XCTAssertEqual(reloaded.entries, store.entries)
@@ -78,6 +82,6 @@ final class PortableDictionaryTests: XCTestCase {
         XCTAssertEqual(reloaded.observationSeconds, 15)
         let exported = folder.appendingPathComponent("export.json")
         store.exportDictionary(to: exported)
-        XCTAssertEqual(try PortableDictionary.read(from: exported).count, 5)
+        XCTAssertEqual(try PortableDictionary.read(from: exported).count, 7)
     }
 }

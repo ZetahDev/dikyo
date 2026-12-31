@@ -85,10 +85,11 @@ bool RejectsDictionary(Action action)
     catch (InvalidDataException) { return true; }
 }
 var portable=PortableDictionary.Decode(DictionaryFixture("dictionary-v1.json"));
-Require(portable.Count==5 && portable[0].Spelling=="TinyASR" && portable[2].Spelling=="C++" && portable[4].Spelling=="Hola ☀️","shared dictionary fixture");
+Require(portable.Count==7 && portable[0].Spelling=="TinyASR" && portable[2].Spelling=="C++" && portable[4].Spelling=="Hola ☀️" && portable[5].Spelling=="𝐀𝐈" && portable[6].SpokenForm=="𝐀𝐈","shared dictionary fixture");
+Require(VocabularyRules.Apply(portable,"bold AI y 𝐀𝐈 y X𝐀𝐈X y 𝐁𝐀𝐈")=="𝐀𝐈 y AI y X𝐀𝐈X y 𝐁𝐀𝐈","supplementary Unicode dictionary rules and boundaries");
 var existingRule=new VocabularyEntry("TINI A SR","Mi palabra");
 var merged=PortableDictionary.Merge(portable,new[]{existingRule});
-Require(merged.Added==4 && merged.Skipped==1 && merged.Entries[0]==existingRule,"preserve existing dictionary rules");
+Require(merged.Added==6 && merged.Skipped==1 && merged.Entries[0]==existingRule,"preserve existing dictionary rules");
 byte[] portableBytes=PortableDictionary.Encode(merged.Entries);
 Require(PortableDictionary.Decode(portableBytes).SequenceEqual(merged.Entries),"portable dictionary round trip");
 using(var doc=System.Text.Json.JsonDocument.Parse(portableBytes))
