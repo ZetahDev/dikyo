@@ -288,6 +288,19 @@ try
 }
 finally { File.Delete(dictionaryFile); }
 
+string instanceFolder=Path.Combine(Path.GetTempPath(),"dikyo-instance-"+Guid.NewGuid());
+try
+{
+    using(var owner=AppInstanceLock.TryAcquire(instanceFolder))
+    {
+        Require(owner is not null,"GUI history owner acquires lock");
+        Require(AppInstanceLock.TryAcquire(instanceFolder) is null,"second GUI history owner rejected");
+    }
+    using(var next=AppInstanceLock.TryAcquire(instanceFolder))
+        Require(next is not null,"GUI lock released at exit");
+}
+finally { if(Directory.Exists(instanceFolder)) Directory.Delete(instanceFolder,true); }
+
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {
     private float current=volume;

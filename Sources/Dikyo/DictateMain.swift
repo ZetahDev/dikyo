@@ -171,8 +171,20 @@ struct DictateMain {
             return
         }
         let app = NSApplication.shared
+        guard let instanceLock = AppInstanceLock() else {
+            let existing = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+                .first { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            if let existing { existing.activate(options: []) }
+            else {
+                let alert = NSAlert()
+                alert.messageText = "Dikyo no pudo abrirse."
+                alert.informativeText = "Ya hay una instancia abierta o no se pudo bloquear el almacenamiento local."
+                alert.runModal()
+            }
+            return
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
-        withExtendedLifetime(delegate) { app.run() }
+        withExtendedLifetime((delegate, instanceLock)) { app.run() }
     }
 }
