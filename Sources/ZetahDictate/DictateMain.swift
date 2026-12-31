@@ -6,10 +6,12 @@ import Foundation
 import os
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var item: NSStatusItem!
     private var popover: NSPopover!
     private var hotKey: HotKey?
+    private let shortcuts = ShortcutPreferences()
+    private var settingsWindow: NSWindow?
     private var controller: DictationController!
     private var overlay: DictationOverlay!
     private var activityObserver: NSObjectProtocol?
@@ -25,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon(.idle)
         popover = NSPopover()
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: DictateView(controller: controller, onQuit: { NSApp.terminate(nil) }))
+        popover.contentViewController = NSHostingController(rootView: DictateView(controller: controller, shortcuts: shortcuts, onSettings: { [weak self] in self?.openSettings() }, onQuit: { NSApp.terminate(nil) }))
         overlay = DictationOverlay(controller: controller)
         controller.onPhaseChange = { [weak self] phase in
             self?.updateIcon(phase)
@@ -38,12 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.controller.toggle(mode: mode)
             }
         }
-        let registrations = hotKey?.register() ?? [:]
-        let dictationStatus = registrations[.dictate] ?? OSStatus(-1)
-        let translationStatus = registrations[.translate] ?? OSStatus(-1)
-        controller.shortcutAvailable = dictationStatus == noErr
-        controller.translationShortcutAvailable = translationStatus == noErr
-        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; dictate=\(dictationStatus, privacy: .public), translate=\(translationStatus, privacy: .public)")
+        if let hotKey { shortcuts.bind(to: hotKey) }
+        let available = shortcuts.available.count
+        let total = shortcuts.bindings.count
+        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; registered \(available, privacy: .public)/\(total, privacy: .public) shortcuts")
         activityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.controller.refreshPermissions() }
         }
@@ -66,6 +66,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.refreshPermissions()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
+    }
+
+    private func openSettings() {
+        guard controller.phase == .idle else { return }
+        popover.performClose(nil)
+        if settingsWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                  backing: .buffered, defer: false)
+            window.title = "Configuración · Zetah Dictate"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.contentViewController = NSHostingController(rootView: ShortcutSettingsView(preferences: shortcuts, window: { [weak window] in window }))
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
     }
 
     private func updateIcon(_ phase: DictationController.Phase) {

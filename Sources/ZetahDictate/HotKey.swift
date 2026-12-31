@@ -1,58 +1,99 @@
 import Carbon
 import Foundation
 
-enum DictationMode: UInt32, CaseIterable {
+enum DictationMode: UInt32, CaseIterable, Codable, Identifiable {
     case dictate = 1
     case translate = 2
-    var shortcut: String {
-        switch self {
-        case .dictate: return "⌃ ⌥ Espacio"
-        case .translate: return "⌃ ⌥ ⇧ Espacio"
-        }
+    var id: UInt32 { rawValue }
+    var title: String { self == .dictate ? "Dictar" : "Traducir" }
+    var shortcut: String { self == .dictate ? "⌃ ⌥ Espacio" : "⌃ ⌥ ⇧ Espacio" }
+    var modifiers: UInt32 { UInt32(controlKey | optionKey | (self == .translate ? shiftKey : 0)) }
+}
+
+struct ShortcutBinding: Identifiable, Codable, Equatable {
+    let id: UUID
+    let mode: DictationMode
+    let keyCode: UInt32
+    let modifiers: UInt32
+    let keyLabel: String
+
+    var combination: String { "\(keyCode):\(modifiers)" }
+    var display: String {
+        var parts: [String] = []
+        if modifiers & UInt32(controlKey) != 0 { parts.append("⌃") }
+        if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
+        if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
+        if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
+        return (parts + [keyLabel]).joined(separator: " ")
     }
-    var modifiers: UInt32 {
-        switch self {
-        case .dictate: return UInt32(controlKey | optionKey)
-        case .translate: return UInt32(controlKey | optionKey | shiftKey)
+    static func defaults() -> [Self] {
+        DictationMode.allCases.map { Self(id: UUID(), mode: $0, keyCode: UInt32(kVK_Space), modifiers: $0.modifiers, keyLabel: "Espacio") }
+    }
+
+    static func validate(_ bindings: [Self]) -> String? {
+        guard DictationMode.allCases.allSatisfy({ mode in bindings.contains { $0.mode == mode } }) else {
+            return "Cada acción necesita al menos un atajo."
         }
+        guard Set(bindings.map(\.id)).count == bindings.count else { return "Los identificadores de atajos deben ser únicos." }
+        guard Set(bindings.map(\.combination)).count == bindings.count else { return "Esa combinación ya está asignada." }
+        guard bindings.allSatisfy({ $0.modifiers & UInt32(controlKey | optionKey | cmdKey) != 0 }) else {
+            return "Incluye Control, Opción o Comando."
+        }
+        return nil
     }
 }
 
-// Register only the two explicit system shortcuts, not a keylogger/event tap.
+// Only registers explicitly configured system shortcuts. No global keyboard monitor.
 final class HotKey {
     private var eventHandler: EventHandlerRef?
     private var hotKeys: [EventHotKeyRef] = []
+    private var modeByID: [UInt32: DictationMode] = [:]
     private let callback: (DictationMode) -> Void
     init(callback: @escaping (DictationMode) -> Void) { self.callback = callback }
 
-    func register() -> [DictationMode: OSStatus] {
+    private func ensureHandler() -> OSStatus {
+        if eventHandler != nil { return noErr }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, data in
+        return InstallEventHandler(GetApplicationEventTarget(), { _, event, data in
             guard let data, let event else { return OSStatus(eventNotHandledErr) }
             var id = EventHotKeyID()
             let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                            MemoryLayout<EventHotKeyID>.size, nil, &id)
-            guard result == noErr, id.signature == 0x5A445443, let mode = DictationMode(rawValue: id.id) else {
-                return OSStatus(eventNotHandledErr)
-            }
-            Unmanaged<HotKey>.fromOpaque(data).takeUnretainedValue().callback(mode)
+            guard result == noErr, id.signature == 0x5A445443 else { return OSStatus(eventNotHandledErr) }
+            let owner = Unmanaged<HotKey>.fromOpaque(data).takeUnretainedValue()
+            guard let mode = owner.modeByID[id.id] else { return OSStatus(eventNotHandledErr) }
+            owner.callback(mode)
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
-        guard status == noErr else { return Dictionary(uniqueKeysWithValues: DictationMode.allCases.map { ($0, status) }) }
+    }
 
-        var statuses: [DictationMode: OSStatus] = [:]
-        for mode in DictationMode.allCases {
+    func unregisterAll() {
+        for hotKey in hotKeys { UnregisterEventHotKey(hotKey) }
+        hotKeys.removeAll(); modeByID.removeAll()
+    }
+
+    /// Try all combinations, reporting conflicts without changing stored preferences.
+    func register(_ bindings: [ShortcutBinding]) -> [UUID: OSStatus] {
+        unregisterAll()
+        let status = ensureHandler()
+        guard status == noErr else { return Dictionary(uniqueKeysWithValues: bindings.map { ($0.id, status) }) }
+        var statuses: [UUID: OSStatus] = [:]
+        for (index, binding) in bindings.enumerated() {
+            let id = UInt32(index + 1)
             var hotKey: EventHotKeyRef?
-            let result = RegisterEventHotKey(UInt32(kVK_Space), mode.modifiers, EventHotKeyID(signature: 0x5A445443, id: mode.rawValue),
+            let result = RegisterEventHotKey(binding.keyCode, binding.modifiers, EventHotKeyID(signature: 0x5A445443, id: id),
                                              GetApplicationEventTarget(), 0, &hotKey)
-            if result == noErr, let hotKey { hotKeys.append(hotKey) }
-            statuses[mode] = result
+            if result == noErr, let hotKey {
+                hotKeys.append(hotKey)
+                modeByID[id] = binding.mode
+            }
+            statuses[binding.id] = result
         }
         return statuses
     }
 
     deinit {
-        for hotKey in hotKeys { UnregisterEventHotKey(hotKey) }
+        unregisterAll()
         if let eventHandler { RemoveEventHandler(eventHandler) }
     }
 }

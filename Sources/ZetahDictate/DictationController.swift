@@ -45,8 +45,6 @@ final class DictationController: ObservableObject {
     @Published private(set) var overlayHasText = false
     private let sound = SoundFeedback()
     @Published private(set) var elapsed = 0
-    @Published var shortcutAvailable = true
-    @Published var translationShortcutAvailable = true
     @Published private(set) var mode: DictationMode = .dictate
     @Published private(set) var activeOutput: OutputLanguage = .original
     @Published private(set) var translationReady = false

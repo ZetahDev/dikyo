@@ -3,6 +3,8 @@ import Translation
 
 struct DictateView: View {
     @ObservedObject var controller: DictationController
+    @ObservedObject var shortcuts: ShortcutPreferences
+    let onSettings: () -> Void
     let onQuit: () -> Void
     @State private var translationConfig: TranslationSession.Configuration?
     @State private var translationStatus = ""
@@ -22,6 +24,11 @@ struct DictateView: View {
                     Text("TinyASR · 100% dictado local").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button(action: onSettings) { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless)
+                    .help("Configuración")
+                    .accessibilityLabel("Configuración de atajos")
+                    .disabled(busy)
                 Button(action: onQuit) { Image(systemName: "power") }
                     .buttonStyle(.borderless)
                     .help("Salir")
@@ -58,8 +65,8 @@ struct DictateView: View {
                 }
             }
             VStack(spacing: 6) {
-                shortcutRow("Dictar", mode: .dictate, available: controller.shortcutAvailable)
-                shortcutRow("Traducir", mode: .translate, available: controller.translationShortcutAvailable)
+                shortcutRow("Dictar", mode: .dictate)
+                shortcutRow("Traducir", mode: .translate)
             }
 
             Divider()
@@ -142,13 +149,18 @@ struct DictateView: View {
         }
     }
 
-    private func shortcutRow(_ title: String, mode: DictationMode, available: Bool) -> some View {
+    private func shortcutRow(_ title: String, mode: DictationMode) -> some View {
         HStack {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Spacer()
-            if !available { Text("Ocupado").font(.caption2).foregroundStyle(.orange) }
-            Text(mode.shortcut).font(.system(.caption, design: .monospaced)).padding(5)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+            if let binding = shortcuts.shortcuts(for: mode).first {
+                if !shortcuts.isAvailable(binding) { Text("Ocupado").font(.caption2).foregroundStyle(.orange) }
+                Text(binding.display).font(.system(.caption, design: .monospaced)).padding(5)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                if shortcuts.shortcuts(for: mode).count > 1 {
+                    Text("+\(shortcuts.shortcuts(for: mode).count - 1)").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 

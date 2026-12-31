@@ -28,4 +28,15 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(OutputLanguage.translationTarget(source: .portuguese, preferred: .spanish), .spanish)
         XCTAssertNotEqual(DictationMode.dictate.modifiers, DictationMode.translate.modifiers)
     }
+    func testShortcutPreferencesValidation() {
+        let defaults = ShortcutBinding.defaults()
+        XCTAssertNil(ShortcutBinding.validate(defaults))
+        XCTAssertNotNil(ShortcutBinding.validate([defaults[0]]))
+        let duplicate = ShortcutBinding(id: UUID(), mode: .translate, keyCode: defaults[0].keyCode, modifiers: defaults[0].modifiers, keyLabel: "Espacio")
+        XCTAssertNotNil(ShortcutBinding.validate(defaults + [duplicate]))
+        let validExtra = ShortcutBinding(id: UUID(), mode: .dictate, keyCode: 12, modifiers: defaults[0].modifiers, keyLabel: "Q")
+        XCTAssertNil(ShortcutBinding.validate(defaults + [validExtra]))
+        let decoded = try? JSONDecoder().decode([ShortcutBinding].self, from: JSONEncoder().encode(defaults))
+        XCTAssertEqual(decoded, defaults)
+    }
 }
