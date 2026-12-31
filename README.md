@@ -17,7 +17,7 @@ Selecciona español, inglés, portugués o italiano como idioma de origen. Con m
 - Grabación bajo demanda, duración máxima cinco minutos. El audio se conserva únicamente en memoria y se descarta al finalizar.
 - El último texto solo vive en memoria. No hay historial persistente, telemetría propia, llamadas a APIs ni un servidor.
 - El atajo está registrado con Carbon, no intercepta lo que escribes.
-- Inserción por accesibilidad en el campo original; como alternativa, usa el portapapeles y Cmd+V en la aplicación original. Este mecanismo puede reemplazar el portapapeles. Puedes desactivar inserción automática.
+- Inserción mediante Cmd+V en el campo original validado por Accesibilidad. El transcript queda en el portapapeles. La confirmación de inserción requiere comprobar que el valor del editor cambió y contiene el texto; si el editor no permite verificarlo, se muestra el botón Copiar sin repetir el pegado automáticamente. Puedes desactivar inserción automática.
 - Si cambia el campo, no se inserta el texto. Se excluyen los campos seguros identificables por macOS. No se envía ningún mensaje.
 - La traducción nativa puede emitir métricas operativas de Apple sin contenido, según su documentación.
 

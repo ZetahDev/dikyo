@@ -170,7 +170,9 @@ final class DictationController: ObservableObject {
                 let result: InsertionResult
                 if !shouldInsert { result = .disabled }
                 else if !accessibilityGranted { result = .noPermission }
-                else { result = destination?.paste(final) ?? .noField }
+                else if let destination { result = await destination.paste(final, isCurrent: { current == generation }) }
+                else { result = .noField }
+                guard current == generation else { return }
                 overlayResult = result
                 overlayHasText = result != .inserted
                 status = result.message

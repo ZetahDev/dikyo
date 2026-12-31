@@ -3,10 +3,11 @@ import ApplicationServices
 import os
 
 enum InsertionResult: String {
-    case inserted, noPermission, noField, focusChanged, secureField, disabled, eventUnavailable
+    case inserted, unverified, noPermission, noField, focusChanged, secureField, disabled, eventUnavailable
     var message: String {
         switch self {
         case .inserted: return "Texto insertado"
+        case .unverified: return "No pude confirmar el pegado. El texto está disponible."
         case .noPermission: return "Falta permiso de Accesibilidad"
         case .noField: return "No encontramos un campo de texto"
         case .focusChanged: return "Cambiaste de campo mientras dictabas"
@@ -74,7 +75,22 @@ struct InsertionTarget {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    func paste(_ text: String) -> InsertionResult {
+    private static func textSnapshot(_ element: AXUIElement) -> PasteSnapshot {
+        var rawValue: CFTypeRef?
+        var rawCount: CFTypeRef?
+        let value: String?
+        if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &rawValue) == .success {
+            value = (rawValue as? String) ?? (rawValue as? NSAttributedString)?.string
+        } else { value = nil }
+        let count: Int?
+        if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &rawCount) == .success {
+            count = (rawCount as? NSNumber)?.intValue
+        } else { count = nil }
+        return PasteSnapshot(value: value, characterCount: count)
+    }
+
+    @MainActor
+    func paste(_ text: String, isCurrent: () -> Bool) async -> InsertionResult {
         func report(_ result: InsertionResult) -> InsertionResult {
             Self.logger.notice("Insertion outcome: \(result.rawValue, privacy: .public)")
             return result
@@ -85,22 +101,62 @@ struct InsertionTarget {
         guard CFEqual(element, current) else { return report(.focusChanged) }
         guard !Self.isSecure(current) else { return report(.secureField) }
         guard Self.isEditable(current) else { return report(.noField) }
-        // Native field selection first. For web editors, use normal system paste as Typeless does.
-        if Self.writableAttribute(current, kAXSelectedTextAttribute as CFString),
-           AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
-            return report(.inserted)
-        }
 
+        // Wait until the dictation shortcut is physically released. In particular,
+        // avoid accidentally pasting with Control or Option still held down.
+        let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
+        for _ in 0..<15 {
+            if CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        guard isCurrent(),
+              CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else {
+            return report(.eventUnavailable)
+        }
         guard CGPreflightPostEventAccess(),
               let source = CGEventSource(stateID: .hidSystemState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return report(.eventUnavailable) }
-        // Recheck immediately before the system keyboard event; the overlay never activates the app.
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
+            return report(.eventUnavailable)
+        }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let finalFocus = Self.focused(pid), CFEqual(current, finalFocus) else { return report(.focusChanged) }
+              let finalFocus = Self.focused(pid), CFEqual(current, finalFocus), !Self.isSecure(finalFocus) else {
+            return report(.focusChanged)
+        }
+
+        // A successful AXSelectedText setter is not evidence of insertion: some
+        // web and custom text editors return success but silently ignore it.
+        // Use the actual Cmd+V action; keep the transcript on the clipboard.
+        let before = Self.textSnapshot(finalFocus)
         Self.copy(text)
-        down.flags = .maskCommand; up.flags = .maskCommand
-        down.post(tap: .cghidEventTap); up.post(tap: .cghidEventTap)
-        return report(.inserted)
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+
+        // Confirm visible text change when the editor exposes its value.
+        // Do not retry the paste automatically: an unobservable editor could
+        // already have inserted it, and retrying could duplicate it.
+        for _ in 0..<6 {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let updated = Self.focused(pid), CFEqual(finalFocus, updated) else { break }
+            if PasteSnapshot.confirmsInsertion(before: before, after: Self.textSnapshot(updated), transcript: text) {
+                return report(.inserted)
+            }
+        }
+        return report(.unverified)
+    }
+}
+
+/// Ephemeral values of the focused editor only. Never logged or persisted.
+struct PasteSnapshot: Equatable {
+    let value: String?
+    let characterCount: Int?
+
+    static func confirmsInsertion(before: Self, after: Self, transcript: String) -> Bool {
+        // Count alone is not enough (a separate edit could occur while the paste is pending).
+        guard let prior = before.value, let next = after.value, prior != next, !transcript.isEmpty else { return false }
+        return next.precomposedStringWithCanonicalMapping.contains(transcript.precomposedStringWithCanonicalMapping)
     }
 }

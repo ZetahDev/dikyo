@@ -14,4 +14,12 @@ final class TranscriptTests: XCTestCase {
         let samples = try recording.pcm16k()
         XCTAssertEqual(samples.count, 16000, accuracy: 64)
     }
+    func testPasteConfirmationRequiresObservedChange() {
+        let empty = PasteSnapshot(value: "", characterCount: 0)
+        let inserted = PasteSnapshot(value: "Hola mundo", characterCount: 10)
+        XCTAssertTrue(PasteSnapshot.confirmsInsertion(before: empty, after: inserted, transcript: "Hola mundo"))
+        XCTAssertFalse(PasteSnapshot.confirmsInsertion(before: empty, after: empty, transcript: "Hola mundo"))
+        XCTAssertFalse(PasteSnapshot.confirmsInsertion(before: inserted, after: inserted, transcript: "Hola mundo"))
+        XCTAssertFalse(PasteSnapshot.confirmsInsertion(before: empty, after: PasteSnapshot(value: nil, characterCount: 10), transcript: "Hola mundo"))
+    }
 }
