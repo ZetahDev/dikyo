@@ -149,6 +149,37 @@ Require(watching.MissingFrames(now+3*Stopwatch.Frequency),"missing PCM watchdog"
 watching.ReceivedFrames(now+3*Stopwatch.Frequency);
 Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers renew watchdog");
 
+var gesture=new ShortcutGesture();
+Require(!new UserSettings().HoldToRecord,"existing installations default to toggle");
+Require(gesture.Press(ShortcutBehavior.Toggle,true,true)==ShortcutAction.Toggle,"toggle starts on press");
+Require(gesture.Press(ShortcutBehavior.Toggle,false,true)==ShortcutAction.None,"repeat cannot toggle");
+Require(gesture.Release(false)==ShortcutAction.None,"toggle ignores release");
+Require(gesture.Press(ShortcutBehavior.Toggle,false,true)==ShortcutAction.Toggle,"toggle stops on next press");
+gesture.Release(false);
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.Begin,"hold begins when primary key down");
+Require(gesture.Release(true)==ShortcutAction.None,"modifier release alone leaves hold active");
+Require(gesture.Press(ShortcutBehavior.Hold,false,true)==ShortcutAction.None,"hold ignores repeat");
+Require(gesture.Release(false)==ShortcutAction.End,"hold ends once on primary release");
+Require(gesture.Release(false)==ShortcutAction.None,"duplicate release ignored");
+Require(gesture.Press(ShortcutBehavior.Hold,false,true)==ShortcutAction.None,"hold cannot begin while busy");
+Require(gesture.Release(false)==ShortcutAction.None,"busy press has no release action");
+Require(gesture.Press(ShortcutBehavior.Hold,true,false)==ShortcutAction.None,"already released hotkey cannot begin");
+Require(gesture.Release(false)==ShortcutAction.None,"quick tap has no late release action");
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.Begin,"hold can begin again");
+gesture.SessionEnded();
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.None,"Esc or timeout suppresses held repeat");
+Require(gesture.Release(false)==ShortcutAction.None,"cancelled recording ignores late key-up");
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.Begin,"release re-arms hold");
+Require(gesture.CancelHold()==ShortcutAction.Cancel,"behavior change or suspend cancels active hold");
+Require(gesture.Press(ShortcutBehavior.Toggle,true,true)==ShortcutAction.None,"mode change cannot restart held key");
+Require(gesture.Reset()==ShortcutAction.None,"reset does not cancel twice");
+gesture.SuppressPress();
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.None,"rebinding while pressed cannot start capture");
+Require(gesture.Release(false)==ShortcutAction.None,"rebind release is ignored");
+Require(gesture.Press(ShortcutBehavior.Hold,true,true)==ShortcutAction.Begin,"rebind allows next physical press");
+Require(gesture.Reset()==ShortcutAction.Cancel,"reset cancels owned hold");
+Require(gesture.Release(false)==ShortcutAction.None,"reset ignores late release");
+
 Require(MicrophoneMeter.Level(0,100)==0,"meter silence");
 Require(Math.Abs(MicrophoneMeter.Level(1,100)-2.0/3)<0.00001,"meter calibrated RMS");
 Require(MicrophoneMeter.Level(100,100)==1 && MicrophoneMeter.Level(10000,100)==1,"meter clipping bounded");

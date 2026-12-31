@@ -47,6 +47,12 @@ Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por 
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
 
+### Modo de activación
+
+En Configuración elige **Pulsar para iniciar o finalizar** (predeterminado) o **Mantener pulsado para dictar**. En este último, pulsa la combinación registrada y suelta su tecla principal (por ejemplo, Espacio) para transcribir; soltar solo un modificador no termina la grabación. Esc cancela durante la grabación, los botones y el límite de cinco minutos siguen disponibles. Bloquear la sesión o suspender el equipo cancela la captura.
+
+Windows entrega el mensaje de atajo global al pulsar, no al soltar; Dikyo comprueba únicamente el estado de la tecla principal registrada cada 30 ms mientras está pulsada, sin instalar un hook global ni registrar escritura. Una pulsación que ya terminó cuando se recibe el mensaje no inicia una grabación en el modo mantener pulsado. Pulsaciones muy rápidas entre dos comprobaciones pueden agruparse; la prueba de hardware real y de escritorio remoto queda pendiente.
+
 ### Control de micrófono
 
 En Configuración, selecciona la entrada predeterminada del sistema o un micrófono explícito. La selección se guarda por su identificador de punto de conexión, no por su índice temporal. La lista se actualiza mientras la ventana es visible. Si un micrófono explícito se desconecta, reconéctalo o selecciona otro; no se utiliza automáticamente una entrada diferente. Las preferencias de versiones anteriores guardadas únicamente como índice se sustituyen de forma segura por el valor predeterminado del sistema.

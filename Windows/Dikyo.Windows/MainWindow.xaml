@@ -24,7 +24,12 @@
      PreviewKeyDown="HotkeyCapture" LostKeyboardFocus="HotkeyLostFocus" AutomationProperties.Name="Nuevo atajo: pulsa Control, Alt o Windows con una tecla"/>
     <Button Content="Cambiar" Width="90" Margin="8,0,0,0" Click="ChangeHotkey"/>
    </StackPanel>
-   <TextBlock Text="Pulsa el atajo para iniciar o finalizar. Esc cancela la grabación o el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
+   <TextBlock Text="Modo de activación" Margin="0,10,0,4"/>
+   <ComboBox x:Name="ActivationBox" SelectionChanged="SettingsChanged" Height="30" AutomationProperties.Name="Modo de activación">
+    <ComboBoxItem Content="Pulsar para iniciar o finalizar"/>
+    <ComboBoxItem Content="Mantener pulsado para dictar"/>
+   </ComboBox>
+   <TextBlock Text="En modo mantener pulsado, suelta la tecla principal para finalizar. Esc cancela la grabación o el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
    <CheckBox x:Name="AutoInsertBox" Content="Insertar texto en el campo activo" Click="SettingsChanged"/>
    <CheckBox x:Name="SoundBox" Content="Sonidos al iniciar y detener" Click="SettingsChanged" Margin="0,8"/>
    <CheckBox x:Name="DuckAudioBox" Content="Reducir volumen durante el dictado" Click="SettingsChanged"/>
