@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly OutputDucking output = new();
     private readonly LocalTextModel textModel = new();
     private string activePolishMode="off", activePolishModel="";
+    private WritingStyle activeWritingStyle=WritingStyle.General;
     private bool updatingModels;
     private readonly TinyRecognizer recognizer = new(Path.Combine(AppContext.BaseDirectory,"Models"));
     private readonly OverlayWindow overlay = new();
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
     private bool ready, recording, busy, closing, capturing;
     private sealed record Choice(string Value,string Label);
     private sealed record Row(VocabularyEntry Entry,string Display);
+    private sealed record AppStyleRow(string Identity,WritingStyle Style,string Display);
 
     public MainWindow()
     {
@@ -56,6 +58,12 @@ public partial class MainWindow : Window
         PolishModelBox.ItemsSource=string.IsNullOrEmpty(settings.PolishModel)?Array.Empty<string>():new[]{settings.PolishModel};
         PolishModelBox.SelectedItem=settings.PolishModel;
         PolishModelsPanel.Visibility=settings.PolishMode=="localModel"?Visibility.Visible:Visibility.Collapsed;
+        AppStylesBox.IsChecked=settings.AppWritingStyles;
+        AppStylesPanel.Visibility=settings.AppWritingStyles?Visibility.Visible:Visibility.Collapsed;
+        AppStyleBox.ItemsSource=Enum.GetValues<WritingStyle>().Select(style=>new Choice(WritingStyles.Key(style),WritingStyles.Title(style))).ToArray();
+        AppStyleBox.DisplayMemberPath="Label"; AppStyleBox.SelectedValuePath="Value";
+        AppStyleBox.SelectedValue="general";
+        UpdateAppStyles();
         UpdateVocabulary(); UpdateHotkeyLabel();
         audio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>CaptureInterrupted(id,error)));
         overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
@@ -103,6 +111,8 @@ public partial class MainWindow : Window
             observation?.Cancel(); pending=null; last="";
             target=InsertionTarget.Capture();
             activePolishMode=settings.PolishMode; activePolishModel=settings.PolishModel;
+            activeWritingStyle=AppWritingContext.Capture(settings.AppWritingStyles && activePolishMode=="localModel",
+                settings.AppStyleOverrides,AppWritingContext.ForegroundIdentity);
             try
             {
                 if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
@@ -139,7 +149,7 @@ public partial class MainWindow : Window
                 else if(activePolishMode=="localModel")
                 {
                     StatusText.Text="Puliendo localmente…"; overlay.Render("Puliendo localmente…");
-                    try { result=await textModel.PolishAsync(result,activePolishModel,token); }
+                    try { result=await textModel.PolishAsync(result,activePolishModel,token,activeWritingStyle); }
                     catch(Exception) when(!token.IsCancellationRequested) { polishFallback=true; }
                 }
             }
@@ -279,10 +289,45 @@ public partial class MainWindow : Window
         settings.PolishMode=PolishModeBox.SelectedValue as string??"off";
         if(!updatingModels && PolishModelBox.SelectedItem is string model) settings.PolishModel=model;
         PolishModelsPanel.Visibility=settings.PolishMode=="localModel"?Visibility.Visible:Visibility.Collapsed;
+        settings.AppWritingStyles=AppStylesBox.IsChecked==true;
+        AppStylesPanel.Visibility=settings.AppWritingStyles?Visibility.Visible:Visibility.Collapsed;
         settings.LearnCorrections=LearnBox.IsChecked==true;
         if(!settings.LearnCorrections) observation?.Cancel();
         Save();
     }
+    private void UpdateAppStyles()
+    {
+        AppStyleList.ItemsSource=settings.AppStyleOverrides.OrderBy(pair=>pair.Key,StringComparer.Ordinal)
+            .Select(pair=>new AppStyleRow(pair.Key,
+                WritingStyles.TryParseKey(pair.Value,out var style)?style:WritingStyle.General,
+                pair.Key+" · "+WritingStyles.Title(style))).ToArray();
+    }
+
+    private void SaveAppStyle(object sender,RoutedEventArgs e)
+    {
+        if(AppWritingContext.NormalizeIdentifier(AppIdentityBox.Text) is not string key ||
+           !WritingStyles.TryParseKey(AppStyleBox.SelectedValue as string,out var style) ||
+           (!settings.AppStyleOverrides.ContainsKey(key) && settings.AppStyleOverrides.Count>=AppWritingContext.MaximumOverrides))
+        {
+            AppStyleFeedback.Text="Introduce un nombre de proceso válido, sin rutas (máximo 200 caracteres y 100 apps).";
+            return;
+        }
+        settings.AppStyleOverrides[key]=WritingStyles.Key(style);
+        AppIdentityBox.Clear(); AppStyleFeedback.Text="Estilo guardado."; Save(); UpdateAppStyles();
+    }
+
+    private void EditAppStyle(object sender,RoutedEventArgs e)
+    {
+        if(AppStyleList.SelectedItem is not AppStyleRow row) return;
+        AppIdentityBox.Text=row.Identity; AppStyleBox.SelectedValue=WritingStyles.Key(row.Style);
+    }
+
+    private void RemoveAppStyle(object sender,RoutedEventArgs e)
+    {
+        if(AppStyleList.SelectedItem is not AppStyleRow row) return;
+        settings.AppStyleOverrides.Remove(row.Identity); Save(); UpdateAppStyles();
+    }
+
     private async void FindPolishModels(object sender,RoutedEventArgs e)
     {
         if(recording||busy) return;
