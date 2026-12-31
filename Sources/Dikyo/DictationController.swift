@@ -48,6 +48,7 @@ final class DictationController: ObservableObject {
         didSet { UserDefaults.standard.set(duckFraction, forKey: "duckFraction") }
     }
     private let outputDucking = OutputDucking()
+    private var recoveringVolume = false
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
     @Published private(set) var captureInterrupted = false
@@ -80,6 +81,21 @@ final class DictationController: ObservableObject {
             self.correctionObserver.stop()
             self.activeSuggestion = nil
             self.onPhaseChange?(self.phase)
+        }
+    }
+
+    func offerVolumeRecovery() {
+        guard outputDucking.hasPendingRecovery else { return }
+        recoveringVolume = true
+        defer { recoveringVolume = false }
+        let alert = NSAlert()
+        alert.messageText = "¿Recuperar el volumen anterior?"
+        alert.informativeText = "Dikyo detectó una reducción de volumen pendiente. Solo lo restaurará en el mismo dispositivo si sigue en el nivel reducido por Dikyo. Si lo cambiaste manualmente, no lo modificará."
+        alert.addButton(withTitle: "Restaurar")
+        alert.addButton(withTitle: "Conservar actual")
+        NSApp.activate(ignoringOtherApps: true)
+        if !outputDucking.recover(restore: alert.runModal() == .alertFirstButtonReturn) {
+            status = "No se pudo completar la recuperación del volumen. Vuelve a abrir Dikyo para intentarlo."
         }
     }
 
@@ -126,7 +142,7 @@ final class DictationController: ObservableObject {
     }
 
     func start(mode requestedMode: DictationMode = .dictate) {
-        guard phase == .idle else { return }
+        guard phase == .idle, !recoveringVolume else { return }
         correctionObserver.stop()
         activeSuggestion = nil
         mode = requestedMode

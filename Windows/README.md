@@ -48,3 +48,11 @@ Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
 
 Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.
+
+### Diccionario portátil
+
+Usa Importar / Exportar en Configuración para compartir un JSON local con macOS. Se conservan las reglas existentes y se omiten las coincidencias; un archivo inválido o superior a la capacidad no cambia el diccionario. Consulta el [formato v1 compartido](../README.md#diccionario-personal).
+
+### Volume recovery
+
+If Dikyo stops unexpectedly while output is reduced, its next launch offers restoration or keeping the current volume. Restoration only applies to the original endpoint if its current level still matches the recorded lowered level. The temporary local recovery record contains only endpoint identity and original/lowered levels; no recording or transcript is written. If the device is unavailable, the record stays pending for a future launch or explicit discard.

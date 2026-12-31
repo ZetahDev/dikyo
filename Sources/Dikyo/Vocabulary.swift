@@ -158,24 +158,43 @@ final class VocabularyStore: ObservableObject {
 
     @discardableResult
     func add(spelling: String, alias: String, learned: Bool = false) -> Bool {
-        let value = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
         let heard = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-        let spoken = heard.isEmpty ? value : heard
-        guard !value.isEmpty, value.count <= 64, spoken.count <= 64,
-              !value.contains("\n"), !spoken.contains("\n"),
-              !CorrectionHeuristics.tokens(value).isEmpty, !CorrectionHeuristics.tokens(spoken).isEmpty else {
+        let spoken = heard.isEmpty ? spelling : alias
+        guard let rule = try? PortableDictionary.validatedRule(spokenForm: spoken, spelling: spelling) else {
             message = "Introduce una palabra o frase corta (máximo 64 caracteres)."
             return false
         }
-        let entry = VocabularyEntry(spokenForm: spoken, spelling: value, learned: learned)
-        if let i = entries.firstIndex(where: { $0.spokenForm.caseInsensitiveCompare(spoken) == .orderedSame }) { entries[i] = entry }
-        else {
-            guard entries.count < 500 else { message = "El diccionario admite hasta 500 entradas."; return false }
+        let entry = VocabularyEntry(spokenForm: rule.spokenForm, spelling: rule.spelling, learned: learned)
+        if let i = entries.firstIndex(where: { PortableDictionary.key($0.spokenForm) == PortableDictionary.key(rule.spokenForm) }) {
+            entries[i] = entry
+        } else {
+            guard entries.count < PortableDictionary.maximumEntries else { message = "El diccionario admite hasta 500 entradas."; return false }
             entries.append(entry)
         }
         save()
         message = "Palabra guardada."
         return true
+    }
+
+    func importDictionary(from url: URL) {
+        do {
+            let plan = try PortableDictionary.merge(PortableDictionary.read(from: url), into: entries)
+            // Validate completely before committing and keep local entries intact.
+            entries = plan.entries
+            save()
+            message = "Importadas: \(plan.added). Existentes conservadas: \(plan.skipped)."
+        } catch {
+            message = "No se importó: " + error.localizedDescription
+        }
+    }
+
+    func exportDictionary(to url: URL) {
+        do {
+            try PortableDictionary.write(entries, to: url)
+            message = "Diccionario exportado (\(entries.count) entradas)."
+        } catch {
+            message = "No se exportó: " + error.localizedDescription
+        }
     }
 
     func remove(_ entry: VocabularyEntry) { entries.removeAll { $0.id == entry.id }; save() }
