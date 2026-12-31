@@ -50,3 +50,7 @@ Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se des
 ### Diccionario portátil
 
 Usa Importar / Exportar en Configuración para compartir un JSON local con macOS. Se conservan las reglas existentes y se omiten las coincidencias; un archivo inválido o superior a la capacidad no cambia el diccionario. Consulta el [formato v1 compartido](../README.md#diccionario-personal).
+
+### Volume recovery
+
+If Dikyo stops unexpectedly while output is reduced, its next launch offers restoration or keeping the current volume. Restoration only applies to the original endpoint if its current level still matches the recorded lowered level. The temporary local recovery record contains only endpoint identity and original/lowered levels; no recording or transcript is written. If the device is unavailable, the record stays pending for a future launch or explicit discard.
