@@ -8,6 +8,10 @@ final class LocalTextModelTests: XCTestCase {
         XCTAssertEqual(LightPolish.apply("Dijo «eh» y después habló."), "Dijo «eh» y después habló.")
         XCTAssertEqual(LightPolish.apply("mmm"), "mmm")
         XCTAssertFalse(LocalTextModel.acceptablePolish(original: "Tengo 30 pesos.", candidate: "Tengo 300 pesos."))
+        XCTAssertFalse(LocalTextModel.acceptablePolish(original: "Saldo -30.", candidate: "Saldo 30."))
+        XCTAssertFalse(LocalTextModel.acceptablePolish(original: "Saldo +30.", candidate: "Saldo -30."))
+        XCTAssertFalse(LocalTextModel.acceptablePolish(original: "Saldo − 30.", candidate: "Saldo 30."))
+        XCTAssertTrue(LocalTextModel.acceptablePolish(original: "Saldo -30.", candidate: "El saldo es -30."))
     }
 
     func testCloudDisabledGatePreventsSendingText() async {
