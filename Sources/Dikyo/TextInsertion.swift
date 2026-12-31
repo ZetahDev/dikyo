@@ -20,6 +20,11 @@ enum InsertionResult: String {
     }
 }
 
+struct SelectedTextSnapshot: Equatable {
+    let text: String
+    let range: NSRange
+}
+
 struct InsertionTarget {
     let pid: pid_t
     let element: AXUIElement?
@@ -89,6 +94,24 @@ struct InsertionTarget {
             count = (rawCount as? NSNumber)?.intValue
         } else { count = nil }
         return PasteSnapshot(value: value, characterCount: count)
+    }
+
+    @MainActor
+    func selectedText() -> SelectedTextSnapshot? {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let element, let current = Self.focused(pid), CFEqual(current, element),
+              !Self.isSecure(current), Self.isEditable(current),
+              Self.writableAttribute(current, kAXSelectedTextAttribute as CFString) ||
+                Self.writableAttribute(current, kAXValueAttribute as CFString),
+              let text = Self.stringAttribute(current, kAXSelectedTextAttribute as CFString),
+              !text.isEmpty, text.utf8.count <= 12_000 else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(current, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(value as! AXValue, .cfRange, &range),
+              range.location >= 0, range.length > 0, range.length == text.utf16.count else { return nil }
+        return SelectedTextSnapshot(text: text, range: NSRange(location: range.location, length: range.length))
     }
 
     @MainActor

@@ -22,7 +22,7 @@ struct ShortcutSettingsView: View {
             ForEach(DictationMode.allCases) { mode in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Label(mode.title, systemImage: mode == .dictate ? "mic" : "globe")
+                        Label(mode.title, systemImage: mode == .dictate ? "mic" : (mode == .translate ? "globe" : "pencil"))
                             .font(.headline)
                         Spacer()
                         Button { preferences.begin(mode: mode, window: window()) } label: {

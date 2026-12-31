@@ -60,6 +60,13 @@ final class DictationController: ObservableObject {
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
     @Published private(set) var captureInterrupted = false
+    @Published private(set) var editPreview: EditPreview?
+    private var activeSelection: SelectedTextSnapshot?
+    struct EditPreview {
+        let target: InsertionTarget
+        let selection: SelectedTextSnapshot
+        let result: String
+    }
     private let sound = SoundFeedback()
     let vocabulary = VocabularyStore()
     private let correctionObserver = CorrectionObserver()
@@ -135,7 +142,7 @@ final class DictationController: ObservableObject {
     func start(mode requestedMode: DictationMode = .dictate) {
         guard phase == .idle else { return }
         correctionObserver.stop()
-        activeSuggestion = nil
+        activeSuggestion = nil; editPreview = nil; activeSelection = nil
         mode = requestedMode
         activeSource = language
         activeOutput = requestedMode == .translate ? translationTarget : .original
@@ -144,6 +151,15 @@ final class DictationController: ObservableObject {
         refreshPermissions()
         overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
+        if requestedMode == .edit {
+            guard !polishModel.isEmpty, let selection = originalTarget?.selectedText() else {
+                status = polishModel.isEmpty ? "Selecciona un modelo local en Configuración → Redacción." : "Selecciona texto editable antes de usar el atajo."
+                captureInterrupted = true
+                setPhase(.idle)
+                return
+            }
+            activeSelection = selection
+        }
         generation = UUID()
         let current = generation
         status = "Preparando micrófono…"
@@ -161,7 +177,7 @@ final class DictationController: ObservableObject {
                 try capture.start()
                 target = originalTarget
                 elapsed = 0; startedAt = Date()
-                status = mode == .translate ? "Traducir a \(activeOutput.title)" : "Escuchando…"
+                status = mode == .translate ? "Traducir a \(activeOutput.title)" : (mode == .edit ? "Indica cómo editar el texto…" : "Escuchando…")
                 setPhase(.recording)
                 if soundEnabled { sound.play(.start) }
                 timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -194,6 +210,8 @@ final class DictationController: ObservableObject {
         let sourceLanguage = activeSource, requestedOutput = activeOutput
         let shouldInsert = activeAutoInsert
         let requestedPolish = activePolishMode, model = activePolishModel
+        let selection = activeSelection
+        activeSelection = nil
         let entries = vocabulary.entries
         let hints = VocabularyRules.hints(entries)
         let current = generation
@@ -208,6 +226,33 @@ final class DictationController: ObservableObject {
                 guard !text.isEmpty else {
                     status = "No se detectó voz. Intenta de nuevo."
                     setPhase(.idle); return
+                }
+                if let selection, let destination {
+                    status = "Editando con el modelo local…"
+                    do {
+                        let payload = try VoiceEdit.payload(selected: selection.text, directive: text)
+                        let task = Task { try await LocalTextModel().transform(payload, instruction: VoiceEdit.instruction, model: model) }
+                        polishTask = task
+                        let result = try await task.value
+                        guard current == generation else { return }
+                        polishTask = nil
+                        lastText = result
+                        if result == selection.text {
+                            status = "El modelo no propuso cambios."
+                            captureInterrupted = true
+                        } else {
+                            editPreview = EditPreview(target: destination, selection: selection, result: result)
+                            status = "Revisa el resultado antes de reemplazar."
+                        }
+                        setPhase(.idle)
+                    } catch {
+                        guard current == generation else { return }
+                        polishTask = nil
+                        status = "No se pudo editar con el modelo local. El texto seleccionado sigue intacto."
+                        captureInterrupted = true
+                        setPhase(.idle)
+                    }
+                    return
                 }
                 var final = text
                 var polishFallback = false
@@ -292,7 +337,7 @@ final class DictationController: ObservableObject {
         generation = UUID()
         polishTask?.cancel(); polishTask = nil
         correctionObserver.stop()
-        activeSuggestion = nil
+        activeSuggestion = nil; editPreview = nil; activeSelection = nil
         timer?.invalidate(); timer = nil
         let wasRecording = phase == .recording
         if wasRecording { _ = capture.stop() }
@@ -309,9 +354,44 @@ final class DictationController: ObservableObject {
         setPhase(.idle)
     }
 
+    func applyEdit() {
+        guard phase == .idle, let edit = editPreview else { return }
+        editPreview = nil
+        overlayHasText = true
+        guard edit.target.selectedText() == edit.selection else {
+            overlayResult = .focusChanged
+            status = "La selección cambió. Copia el resultado si lo necesitas."
+            onPhaseChange?(.idle)
+            return
+        }
+        let current = UUID()
+        generation = current
+        status = "Reemplazando selección…"
+        setPhase(.processing)
+        Task {
+            let outcome = await edit.target.paste(edit.result, isCurrent: {
+                self.generation == current && edit.target.selectedText() == edit.selection
+            })
+            guard self.generation == current else { return }
+            overlayResult = outcome
+            overlayHasText = outcome != .inserted
+            status = outcome.message
+            setPhase(.idle)
+        }
+    }
+
+    func dismissEdit() {
+        editPreview = nil
+        overlayHasText = false
+        overlayResult = nil
+        lastText = ""
+        onPhaseChange?(.idle)
+    }
+
     func copy() {
         guard !lastText.isEmpty else { return }
         InsertionTarget.copy(lastText)
+        editPreview = nil
         status = "Copiado al portapapeles"
     }
 

@@ -4,10 +4,13 @@ import Foundation
 enum DictationMode: UInt32, CaseIterable, Codable, Identifiable {
     case dictate = 1
     case translate = 2
+    case edit = 3
     var id: UInt32 { rawValue }
-    var title: String { self == .dictate ? "Dictar" : "Traducir" }
-    var shortcut: String { self == .dictate ? "⌃ ⌥ Espacio" : "⌃ ⌥ ⇧ Espacio" }
+    var title: String { switch self { case .dictate: return "Dictar"; case .translate: return "Traducir"; case .edit: return "Editar selección" } }
+    var shortcut: String { switch self { case .dictate: return "⌃ ⌥ Espacio"; case .translate: return "⌃ ⌥ ⇧ Espacio"; case .edit: return "⌃ ⌥ E" } }
     var modifiers: UInt32 { UInt32(controlKey | optionKey | (self == .translate ? shiftKey : 0)) }
+    var defaultKey: UInt32 { self == .edit ? UInt32(kVK_ANSI_E) : UInt32(kVK_Space) }
+    var defaultLabel: String { self == .edit ? "E" : "Espacio" }
 }
 
 struct ShortcutBinding: Identifiable, Codable, Equatable {
@@ -27,11 +30,11 @@ struct ShortcutBinding: Identifiable, Codable, Equatable {
         return (parts + [keyLabel]).joined(separator: " ")
     }
     static func defaults() -> [Self] {
-        DictationMode.allCases.map { Self(id: UUID(), mode: $0, keyCode: UInt32(kVK_Space), modifiers: $0.modifiers, keyLabel: "Espacio") }
+        DictationMode.allCases.map { Self(id: UUID(), mode: $0, keyCode: $0.defaultKey, modifiers: $0.modifiers, keyLabel: $0.defaultLabel) }
     }
 
     static func validate(_ bindings: [Self]) -> String? {
-        guard DictationMode.allCases.allSatisfy({ mode in bindings.contains { $0.mode == mode } }) else {
+        guard [DictationMode.dictate, .translate].allSatisfy({ mode in bindings.contains { $0.mode == mode } }) else {
             return "Cada acción necesita al menos un atajo."
         }
         guard Set(bindings.map(\.id)).count == bindings.count else { return "Los identificadores de atajos deben ser únicos." }
