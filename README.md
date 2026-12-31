@@ -21,6 +21,17 @@ Selecciona español, inglés, portugués o italiano como idioma de origen. El at
 
 Desde Configuración → Diccionario puedes añadir términos como TinyASR, XState o Typeless, indicando opcionalmente cómo los reconoce mal el modelo. Dikyo usa los términos guardados como contexto de TinyASR y aplica las correcciones aprobadas respetando los límites de las palabras.
 
+Los botones **Importar** y **Exportar** permiten trasladar el diccionario personal entre macOS y Windows mediante un archivo JSON local. La importación conserva las entradas existentes, omite sus alias repetidos y muestra cuántos se añadieron; nunca sustituye una palabra ya guardada. Si el archivo es inválido o excede la capacidad, no se modifica el diccionario. No hay sincronización automática ni se guarda audio, historial, preferencias o correcciones sin aceptar.
+
+Formato compartido (UTF-8):
+
+```json
+{"format":"dikyo.dictionary","version":1,"entries":[{"spokenForm":"Tini A SR","spelling":"TinyASR"}]}
+```
+
+La versión 1 admite hasta 500 reglas y 1 MiB por archivo. Cada término o alias tiene hasta 64 caracteres visibles y 256 unidades UTF-16, contiene al menos una letra, número o guion bajo, y no puede contener controles ni saltos de línea. Se normaliza a NFC; los alias duplicados dentro del archivo se rechazan, ignorando mayúsculas/minúsculas simples sin quitar acentos. Las entradas importadas son manuales: no se transportan los identificadores ni el origen aprendido. Los archivos de exportación contienen únicamente las reglas indicadas; compártelos solo si quieres compartir tus términos.
+
+
 Opcionalmente activa **Sugerir correcciones después de dictar** y elige 15 o 30 segundos. La observación solo comienza tras un pegado comprobado en el mismo campo de texto. Si cambias de campo, editas el texto anterior o posterior al dictado, o comienzas otro dictado, deja de observar. Los textos completos y las sugerencias pendientes no se conservan en disco; solo las reglas que guardas explícitamente se almacenan en las preferencias locales. El aprendizaje está desactivado por defecto y nunca se usa para grabar pulsaciones, entrenar modelos de terceros o guardar contraseñas. Se excluyen las traducciones y los campos protegidos. No hay descarga adicional.
 
 ## Privacidad

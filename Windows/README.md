@@ -46,3 +46,7 @@ CI runs the native engine on Windows with synthetic Spanish and English speech, 
 Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por defecto se conserva un 15 % del volumen de salida multimedia anterior; puedes cambiarlo o desactivarlo en Configuración. Se restaura al terminar o cancelar, salvo que hayas ajustado el nivel manualmente. No se modifica el micrófono.
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
+
+### Diccionario portátil
+
+Usa Importar / Exportar en Configuración para compartir un JSON local con macOS. Se conservan las reglas existentes y se omiten las coincidencias; un archivo inválido o superior a la capacidad no cambia el diccionario. Consulta el [formato v1 compartido](../README.md#diccionario-personal).
