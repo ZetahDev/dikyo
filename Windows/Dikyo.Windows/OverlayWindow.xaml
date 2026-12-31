@@ -12,6 +12,7 @@
    <WrapPanel HorizontalAlignment="Center" Margin="0,10,0,0">
     <Button x:Name="StopButton" Content="Detener" Click="StopClick" Margin="4" Padding="12,7"/>
     <Button x:Name="CopyButton" Content="Copiar" Click="CopyClick" Margin="4" Padding="12,7" Visibility="Collapsed"/>
+    <Button x:Name="ReplaceButton" Content="Reemplazar selección" Click="ReplaceClick" Margin="4" Padding="12,7" Visibility="Collapsed"/>
     <Button x:Name="AcceptButton" Content="Añadir al diccionario" Click="AcceptClick" Margin="4" Padding="12,7" Visibility="Collapsed"/>
     <Button Content="Cerrar / cancelar" Click="CancelClick" Margin="4" Padding="12,7"/>
    </WrapPanel>

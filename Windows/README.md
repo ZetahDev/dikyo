@@ -48,3 +48,5 @@ Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
 
 El pulido opcional ofrece texto sin cambios, limpieza ligera o un modelo descargado en Ollama con nube desactivada. No instala modelos. Si falla, conserva el original; revisa los resultados antes de enviarlos.
+
+Edición por voz: selecciona texto en un editor compatible con UI Automation, pulsa Ctrl + Alt + E, dicta la instrucción y pulsa de nuevo. Revisa la propuesta del modelo local y confirma el reemplazo o copia. Si cambia la selección, se evita escribir; el resultado sigue disponible para copiar.

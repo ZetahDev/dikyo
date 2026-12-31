@@ -16,18 +16,20 @@ internal sealed class HotKey : IDisposable
     public const int Message = 0x0312;
     private const int Id = 0x4449;
     private const int EscapeId = 0x444A;
+    private const int EditId = 0x444B;
     private readonly IntPtr hwnd;
     private readonly HwndSource source;
     private readonly Action callback;
-    private readonly Action cancel;
-    private bool registered, escapeRegistered;
-    public HotKey(Window window, Action callback, Action cancel)
+    private readonly Action cancel, edit;
+    private bool registered, escapeRegistered, editRegistered;
+    public HotKey(Window window, Action callback, Action cancel, Action edit)
     {
         hwnd = new WindowInteropHelper(window).EnsureHandle();
         source = HwndSource.FromHwnd(hwnd)!;
         source.AddHook(WndProc);
         this.callback = callback;
         this.cancel = cancel;
+        this.edit = edit;
     }
 
     public bool Register(uint modifiers, uint keyCode)
@@ -41,6 +43,16 @@ internal sealed class HotKey : IDisposable
         if (registered) UnregisterHotKey(hwnd, Id);
         registered = false;
     }
+    public bool RegisterEdit(uint modifiers,uint keyCode)
+    {
+        UnregisterEdit();
+        return editRegistered=RegisterHotKey(hwnd,EditId,modifiers|0x4000,keyCode);
+    }
+    public void UnregisterEdit()
+    {
+        if(editRegistered) UnregisterHotKey(hwnd,EditId);
+        editRegistered=false;
+    }
     public bool SetEscapeEnabled(bool enabled)
     {
         if (enabled == escapeRegistered) return true;
@@ -52,10 +64,11 @@ internal sealed class HotKey : IDisposable
     private IntPtr WndProc(IntPtr _, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (message == Message && wParam.ToInt32() == Id) { handled = true; callback(); }
+        else if(message==Message && wParam.ToInt32()==EditId && editRegistered) { handled=true; edit(); }
         else if (message == Message && wParam.ToInt32() == EscapeId && escapeRegistered) { handled = true; cancel(); }
         return IntPtr.Zero;
     }
-    public void Dispose() { SetEscapeEnabled(false); Unregister(); source.RemoveHook(WndProc); }
+    public void Dispose() { SetEscapeEnabled(false); UnregisterEdit(); Unregister(); source.RemoveHook(WndProc); }
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifier, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 }
@@ -122,7 +135,31 @@ internal sealed class InsertionTarget
         return null;
     }
 
-    public async Task<PasteResult> PasteAsync(string text, bool learn, CancellationToken cancellation)
+    internal sealed record Selection(string Text, TextPatternRange Range);
+    internal Selection? SelectedText()
+    {
+        var current=Current();
+        if(current is null) return null;
+        try
+        {
+            if(!current.TryGetCurrentPattern(TextPattern.Pattern,out var pattern)||pattern is not TextPattern text) return null;
+            var ranges=text.GetSelection();
+            if(ranges.Length!=1) return null;
+            var selected=ranges[0].GetText(12001);
+            if(string.IsNullOrWhiteSpace(selected)||Encoding.UTF8.GetByteCount(selected)>12_000 ||
+               ranges[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute) is not bool readOnly || readOnly) return null;
+            return new(selected,ranges[0].Clone());
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
+    }
+    internal bool MatchesSelection(Selection selection)
+    {
+        var observed=SelectedText();
+        try { return observed is not null && observed.Text==selection.Text && observed.Range.Compare(selection.Range); }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return false; }
+    }
+
+    public async Task<PasteResult> PasteAsync(string text, bool learn, CancellationToken cancellation, Selection? requiredSelection=null)
     {
         var current = Current();
         if (current is null) return new(PasteOutcome.FocusChanged);
@@ -136,7 +173,7 @@ internal sealed class InsertionTarget
         if (text.Length > 4000 || text.Any(char.IsControl) || before is null)
             return new(PasteOutcome.Denied);
         cancellation.ThrowIfCancellationRequested();
-        if (Current() is null) return new(PasteOutcome.FocusChanged);
+        if (Current() is null || (requiredSelection is not null && !MatchesSelection(requiredSelection))) return new(PasteOutcome.FocusChanged);
         var keys = text.SelectMany(c => new[] { UnicodeKey(c,false), UnicodeKey(c,true) }).ToArray();
         if (SendInput((uint)keys.Length,keys,Marshal.SizeOf<INPUT>()) != keys.Length)
             return new(PasteOutcome.Unverified);

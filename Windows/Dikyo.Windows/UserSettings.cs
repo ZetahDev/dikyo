@@ -23,6 +23,8 @@ public sealed class UserSettings
     public int ObservationSeconds { get; set; } = 30;
     public uint HotKeyModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
     public uint HotKeyCode { get; set; } = 0x20; // Space
+    public uint EditHotKeyModifiers { get; set; } = 0x0001 | 0x0002;
+    public uint EditHotKeyCode { get; set; } = 0x45; // E
     public List<VocabularyEntry> Vocabulary { get; set; } = [];
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dikyo", "settings.json");
 

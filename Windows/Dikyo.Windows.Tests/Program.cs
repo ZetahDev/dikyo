@@ -109,6 +109,18 @@ var localModel=new LocalTextModel(async (request,token)=>{
 Require((await localModel.AvailableModelsAsync()).SequenceEqual(new[]{"test:latest"}),"filter remote models");
 Require(await localModel.PolishAsync("Eh, tengo 30 pesos","test:latest")=="Tengo 30 pesos.","local polishing response");
 
+using(var voice=JsonDocument.Parse(VoiceEdit.Payload("Seleccionado: \"hola\"","Resume")))
+{
+    Require(voice.RootElement.GetProperty("selected_text").GetString()=="Seleccionado: \"hola\"","voice edit source isolated");
+    Require(voice.RootElement.GetProperty("spoken_instruction").GetString()=="Resume","voice instruction isolated");
+}
+bool invalidSelection=false;
+try { _=VoiceEdit.Payload(new string('x',12001),"resume"); } catch(InvalidOperationException) { invalidSelection=true; }
+Require(invalidSelection,"voice edit rejects oversized selection");
+bool invalidDirective=false;
+try { _=VoiceEdit.Payload("hola"," "); } catch(InvalidOperationException) { invalidDirective=true; }
+Require(invalidDirective,"voice edit rejects empty directive");
+
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {
     public float Volume { get; set; }=volume;
