@@ -50,6 +50,7 @@ final class DictationController: ObservableObject {
     private let outputDucking = OutputDucking()
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
+    @Published private(set) var captureInterrupted = false
     private let sound = SoundFeedback()
     let vocabulary = VocabularyStore()
     private let correctionObserver = CorrectionObserver()
@@ -131,7 +132,7 @@ final class DictationController: ObservableObject {
         activeOutput = requestedMode == .translate ? translationTarget : .original
         activeAutoInsert = insertAutomatically
         refreshPermissions()
-        overlayResult = nil; overlayHasText = false
+        overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
         generation = UUID()
         let current = generation
@@ -155,7 +156,11 @@ final class DictationController: ObservableObject {
                 if soundEnabled { sound.play(.start) }
                 timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                     Task { @MainActor in
-                        guard let self, self.phase == .recording else { return }
+                        guard let self, self.phase == .recording, current == self.generation else { return }
+                        if self.capture.hasInterrupted() {
+                            self.interruptCapture()
+                            return
+                        }
                         self.elapsed = Int(Date().timeIntervalSince(self.startedAt))
                         if self.elapsed >= Int(AudioCapture.durationLimit) { self.finish() }
                     }
@@ -170,6 +175,7 @@ final class DictationController: ObservableObject {
 
     func finish() {
         guard phase == .recording else { return }
+        if capture.hasInterrupted() { interruptCapture(); return }
         timer?.invalidate(); timer = nil
         let recording = capture.stop(), destination = target
         outputDucking.end()
@@ -247,16 +253,32 @@ final class DictationController: ObservableObject {
         }
     }
 
+    private func interruptCapture() {
+        guard phase == .recording else { return }
+        cleanUpCapture(interrupted: true)
+    }
+
     func cancel() {
+        cleanUpCapture(interrupted: false)
+    }
+
+    private func cleanUpCapture(interrupted: Bool) {
         generation = UUID()
         correctionObserver.stop()
         activeSuggestion = nil
         timer?.invalidate(); timer = nil
-        if phase == .recording { _ = capture.stop(); if soundEnabled { sound.play(.stop) } }
+        let wasRecording = phase == .recording
+        if wasRecording { _ = capture.stop() }
         outputDucking.end()
+        if wasRecording && soundEnabled { sound.play(.stop) }
         overlayResult = nil; overlayHasText = false
         target = nil
-        status = "Dictado cancelado"
+        captureInterrupted = interrupted
+        if interrupted {
+            status = "El micrófono se desconectó o dejó de responder. Intenta dictar de nuevo."
+        } else {
+            status = "Dictado cancelado"
+        }
         setPhase(.idle)
     }
 
@@ -273,5 +295,5 @@ final class DictationController: ObservableObject {
         onPhaseChange?(phase)
     }
 
-    func clear() { lastText = ""; overlayHasText = false; overlayResult = nil; status = "Listo para dictar" }
+    func clear() { lastText = ""; overlayHasText = false; overlayResult = nil; captureInterrupted = false; status = "Listo para dictar" }
 }

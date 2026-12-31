@@ -47,6 +47,19 @@ struct Recording: Sendable {
     }
 }
 
+/// Detects a stopped engine or missing PCM callbacks, including silent microphones.
+/// The latter still emit valid buffers; their amplitude is not used to infer health.
+struct CaptureWatchdog {
+    private(set) var lastFrame: TimeInterval
+    static let timeout: TimeInterval = 3
+
+    mutating func receivedFrames(at now: TimeInterval) { lastFrame = now }
+
+    func interrupted(engineRunning: Bool, now: TimeInterval) -> Bool {
+        !engineRunning || now - lastFrame >= Self.timeout
+    }
+}
+
 // The recording buffer is guarded because AVAudioEngine invokes its tap on an audio thread.
 final class AudioCapture: @unchecked Sendable {
     private let engine = AVAudioEngine()
@@ -55,6 +68,7 @@ final class AudioCapture: @unchecked Sendable {
     private var rate: Double = 0
     private var recording = false
     private var maximumFrames = 0
+    private var watchdog = CaptureWatchdog(lastFrame: 0)
     static let durationLimit: TimeInterval = 300
 
     func start() throws {
@@ -66,6 +80,7 @@ final class AudioCapture: @unchecked Sendable {
         lock.lock()
         samples = []; rate = format.sampleRate
         maximumFrames = Int(rate * Self.durationLimit); recording = true
+        watchdog = CaptureWatchdog(lastFrame: ProcessInfo.processInfo.systemUptime)
         lock.unlock()
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             self?.append(buffer)
@@ -85,6 +100,7 @@ final class AudioCapture: @unchecked Sendable {
         let c = Int(buffer.format.channelCount)
         lock.lock(); defer { lock.unlock() }
         guard recording else { return }
+        if buffer.frameLength > 0 { watchdog.receivedFrames(at: ProcessInfo.processInfo.systemUptime) }
         let count = min(Int(buffer.frameLength), maximumFrames - samples.count)
         guard count > 0 else { return }
         if c == 1 {
@@ -96,6 +112,13 @@ final class AudioCapture: @unchecked Sendable {
                 samples.append(value / Float(c))
             }
         }
+    }
+
+    // Called on the main actor; only frame timestamps are updated on the audio thread.
+    func hasInterrupted() -> Bool {
+        let running = engine.isRunning
+        lock.lock(); defer { lock.unlock() }
+        return recording && watchdog.interrupted(engineRunning: running, now: ProcessInfo.processInfo.systemUptime)
     }
 
     func stop() -> Recording {
