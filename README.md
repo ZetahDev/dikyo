@@ -10,7 +10,7 @@ Aplicación de macOS en Swift y SwiftUI para dictar en cualquier aplicación con
 4. Pulsa **Control + Opción + Espacio**, habla y vuelve a pulsarlo para transcribir. También puedes iniciar, detener o cancelar desde la aplicación. La barra flotante inferior informa la fase de grabación o procesamiento sin quitar el foco y permite cancelar o finalizar. Los sonidos de inicio y fin se pueden desactivar.
 5. Si el campo original sigue enfocado, se intenta insertar allí; de lo contrario, aparece una tarjeta inferior con el motivo y el botón Copiar texto. No se presiona Enter.
 
-Selecciona español, inglés, portugués o italiano como idioma de origen. Con macOS 26 o superior puedes elegir español o inglés como idioma de salida y preparar las lenguas de traducción mediante el botón correspondiente. La traducción de Apple es local pero requiere descargar previamente sus modelos. No se inserta automáticamente una traducción fallida; se conserva el original para copiarlo.
+Selecciona español, inglés, portugués o italiano como idioma de origen. El atajo normal siempre dicta en ese idioma. Con macOS 26 o superior, **Control + Opción + Shift + Espacio** comienza o termina una traducción al idioma elegido en Traducir a (inglés por defecto si hablas español). Prepara las lenguas de traducción una vez mediante el botón correspondiente. La traducción de Apple es local pero requiere descargar previamente sus modelos. No se inserta automáticamente una traducción fallida; se conserva el original para copiarlo.
 
 ## Privacidad
 

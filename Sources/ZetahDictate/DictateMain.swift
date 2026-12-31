@@ -31,16 +31,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateIcon(phase)
             self?.overlay.update(phase)
         }
-        hotKey = HotKey { [weak self] in
+        hotKey = HotKey { [weak self] mode in
             Task { @MainActor in
                 guard let self else { return }
                 if self.popover.isShown { self.popover.performClose(nil) }
-                self.controller.toggle()
+                self.controller.toggle(mode: mode)
             }
         }
-        let shortcutStatus = hotKey?.register() ?? OSStatus(-1)
-        controller.shortcutAvailable = shortcutStatus == noErr
-        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; shortcut registration status: \(shortcutStatus, privacy: .public)")
+        let registrations = hotKey?.register() ?? [:]
+        let dictationStatus = registrations[.dictate] ?? OSStatus(-1)
+        let translationStatus = registrations[.translate] ?? OSStatus(-1)
+        controller.shortcutAvailable = dictationStatus == noErr
+        controller.translationShortcutAvailable = translationStatus == noErr
+        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; dictate=\(dictationStatus, privacy: .public), translate=\(translationStatus, privacy: .public)")
         activityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.controller.refreshPermissions() }
         }

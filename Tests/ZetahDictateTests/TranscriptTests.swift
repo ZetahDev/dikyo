@@ -22,4 +22,10 @@ final class TranscriptTests: XCTestCase {
         XCTAssertFalse(PasteSnapshot.confirmsInsertion(before: inserted, after: inserted, transcript: "Hola mundo"))
         XCTAssertFalse(PasteSnapshot.confirmsInsertion(before: empty, after: PasteSnapshot(value: nil, characterCount: 10), transcript: "Hola mundo"))
     }
+    func testTranslationTargetNeverMatchesSource() {
+        XCTAssertEqual(OutputLanguage.translationTarget(source: .spanish, preferred: .original), .english)
+        XCTAssertEqual(OutputLanguage.translationTarget(source: .english, preferred: .english), .spanish)
+        XCTAssertEqual(OutputLanguage.translationTarget(source: .portuguese, preferred: .spanish), .spanish)
+        XCTAssertNotEqual(DictationMode.dictate.modifiers, DictationMode.translate.modifiers)
+    }
 }

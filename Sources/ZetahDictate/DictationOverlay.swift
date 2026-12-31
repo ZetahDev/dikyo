@@ -80,7 +80,7 @@ private struct OverlayContent: View {
                         .font(.system(size: 22, weight: .semibold))
                         .symbolEffect(.variableColor.iterative, options: .repeating)
                         .accessibilityHidden(true)
-                    Text("Escuchando").font(.subheadline.weight(.semibold))
+                    Text(controller.mode == .translate ? "Traducir" : "Escuchando").font(.subheadline.weight(.semibold))
                     Text(String(format: "%02d:%02d", controller.elapsed / 60, controller.elapsed % 60))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer(minLength: 0)

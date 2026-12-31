@@ -50,16 +50,16 @@ struct DictateView: View {
                 .disabled(busy && !isRecording)
                 if busy {
                     Button("Cancelar") { controller.cancel() }.controlSize(.large)
+                } else {
+                    Button { controller.toggle(mode: .translate) } label: {
+                        Label("Traducir", systemImage: "globe")
+                            .frame(maxWidth: .infinity)
+                    }.controlSize(.large)
                 }
             }
-            HStack {
-                Text("Atajo global").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text("⌃ ⌥ Espacio").font(.system(.caption, design: .monospaced)).padding(5)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-            }
-            if !controller.shortcutAvailable {
-                Text("El atajo está ocupado. Puedes dictar desde el botón.").font(.caption).foregroundStyle(.orange)
+            VStack(spacing: 6) {
+                shortcutRow("Dictar", mode: .dictate, available: controller.shortcutAvailable)
+                shortcutRow("Traducir", mode: .translate, available: controller.translationShortcutAvailable)
             }
 
             Divider()
@@ -67,15 +67,20 @@ struct DictateView: View {
                 Picker("Hablo en", selection: $controller.language) {
                     ForEach(DictationLanguage.allCases) { language in Text(language.title).tag(language) }
                 }
-                Picker("Escribir en", selection: $controller.output) {
-                    ForEach(OutputLanguage.allCases) { language in Text(language.title).tag(language) }
+                Picker("Traducir a", selection: Binding(
+                    get: { controller.translationTarget },
+                    set: { controller.output = $0 }
+                )) {
+                    ForEach(OutputLanguage.allCases.filter { $0 != .original && $0.rawValue != controller.language.rawValue }) { language in
+                        Text(language.title).tag(language)
+                    }
                 }
-                if controller.output != .original && controller.output.rawValue != controller.language.rawValue {
+                if !controller.translationReady {
                     if #available(macOS 26.0, *) {
                         Button("Preparar idiomas sin conexión") {
                             translationStatus = "Preparando idiomas…"
                             let source = Locale.Language(identifier: controller.language.rawValue)
-                            let target = Locale.Language(identifier: controller.output.rawValue)
+                            let target = Locale.Language(identifier: controller.translationTarget.rawValue)
                             if translationConfig?.source == source, translationConfig?.target == target { translationConfig?.invalidate() }
                             else { translationConfig = .init(source: source, target: target) }
                         }.buttonStyle(.link).font(.caption)
@@ -125,11 +130,26 @@ struct DictateView: View {
         .padding(16)
         .frame(width: 365)
         .onAppear { controller.refreshPermissions() }
+        .task(id: controller.language.rawValue + controller.translationTarget.rawValue) {
+            await controller.refreshTranslationAvailability()
+        }
         .translationTask(translationConfig) { session in
             do {
                 try await session.prepareTranslation()
                 translationStatus = "Idiomas preparados."
+                await controller.refreshTranslationAvailability()
             } catch { translationStatus = "No se pudieron preparar los idiomas." }
         }
     }
+
+    private func shortcutRow(_ title: String, mode: DictationMode, available: Bool) -> some View {
+        HStack {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            if !available { Text("Ocupado").font(.caption2).foregroundStyle(.orange) }
+            Text(mode.shortcut).font(.system(.caption, design: .monospaced)).padding(5)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+        }
+    }
+
 }

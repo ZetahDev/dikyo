@@ -8,6 +8,10 @@ import os
 enum OutputLanguage: String, CaseIterable, Identifiable {
     case original, spanish = "es", english = "en"
     var id: String { rawValue }
+    static func translationTarget(source: DictationLanguage, preferred: OutputLanguage) -> OutputLanguage {
+        if preferred != .original, preferred.rawValue != source.rawValue { return preferred }
+        return source == .english ? .spanish : .english
+    }
     var title: String {
         switch self {
         case .original: return "Mismo idioma"
@@ -28,7 +32,7 @@ final class DictationController: ObservableObject {
     @Published var language: DictationLanguage = DictationLanguage(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .spanish {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
     }
-    @Published var output: OutputLanguage = OutputLanguage(rawValue: UserDefaults.standard.string(forKey: "output") ?? "") ?? .original {
+    @Published var output: OutputLanguage = OutputLanguage(rawValue: UserDefaults.standard.string(forKey: "output") ?? "") ?? .english {
         didSet { UserDefaults.standard.set(output.rawValue, forKey: "output") }
     }
     @Published var insertAutomatically: Bool = UserDefaults.standard.object(forKey: "autoInsert") as? Bool ?? true {
@@ -42,6 +46,13 @@ final class DictationController: ObservableObject {
     private let sound = SoundFeedback()
     @Published private(set) var elapsed = 0
     @Published var shortcutAvailable = true
+    @Published var translationShortcutAvailable = true
+    @Published private(set) var mode: DictationMode = .dictate
+    @Published private(set) var activeOutput: OutputLanguage = .original
+    @Published private(set) var translationReady = false
+    var translationTarget: OutputLanguage { OutputLanguage.translationTarget(source: language, preferred: output) }
+    private var activeSource: DictationLanguage = .spanish
+    private var activeAutoInsert = true
     var onPhaseChange: ((Phase) -> Void)?
     private let capture = AudioCapture()
     private let recognizer: Recognizer
@@ -80,15 +91,27 @@ final class DictationController: ObservableObject {
 
     private func setPhase(_ next: Phase) { phase = next; onPhaseChange?(next) }
 
-    func toggle() {
+    func toggle(mode requestedMode: DictationMode = .dictate) {
         guard Date().timeIntervalSince(lastToggle) > 0.25 else { return }
         lastToggle = Date()
         if phase == .recording { finish() }
-        else if phase == .idle { start() }
+        else if phase == .idle { start(mode: requestedMode) }
     }
 
-    func start() {
+    func refreshTranslationAvailability() async {
+        let source = language
+        let target = translationTarget
+        let availability = await LanguageAvailability().status(from: .init(identifier: source.rawValue), to: .init(identifier: target.rawValue))
+        guard source == language, target == translationTarget else { return }
+        translationReady = availability == .installed
+    }
+
+    func start(mode requestedMode: DictationMode = .dictate) {
         guard phase == .idle else { return }
+        mode = requestedMode
+        activeSource = language
+        activeOutput = requestedMode == .translate ? translationTarget : .original
+        activeAutoInsert = insertAutomatically
         refreshPermissions()
         overlayResult = nil; overlayHasText = false
         let originalTarget = InsertionTarget.capture()
@@ -108,7 +131,7 @@ final class DictationController: ObservableObject {
                 try capture.start()
                 target = originalTarget
                 elapsed = 0; startedAt = Date()
-                status = "Escuchando…"
+                status = mode == .translate ? "Traducir a \(activeOutput.title)" : "Escuchando…"
                 setPhase(.recording)
                 if soundEnabled { sound.play(.start) }
                 timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -131,8 +154,8 @@ final class DictationController: ObservableObject {
         let recording = capture.stop(), destination = target
         if soundEnabled { sound.play(.stop) }
         target = nil
-        let sourceLanguage = language, requestedOutput = output
-        let shouldInsert = insertAutomatically
+        let sourceLanguage = activeSource, requestedOutput = activeOutput
+        let shouldInsert = activeAutoInsert
         let current = generation
         status = "Transcribiendo localmente…"
         setPhase(.processing)
@@ -156,7 +179,7 @@ final class DictationController: ObservableObject {
                         } catch {
                             guard current == generation else { return }
                             lastText = text; overlayResult = .eventUnavailable; overlayHasText = true
-                            status = "Traducción no disponible. Se conservó el texto original."
+                            status = "Traducción no disponible. Prepara los idiomas en el menú."
                             setPhase(.idle); return
                         }
                     } else {
