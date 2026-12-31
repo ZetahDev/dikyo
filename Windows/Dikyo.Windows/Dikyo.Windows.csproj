@@ -22,6 +22,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Content Include="../../Resources/Unicode-LICENSE.txt" Link="Unicode-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../.native/TinyASR-LICENSE.txt" Link="TinyASR-LICENSE.txt" Condition="Exists('../.native/TinyASR-LICENSE.txt')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../.assets/en-es-it-pt.tzf;../../.assets/silero_vad.onnx;../../.assets/tinypar.tpar" Link="Models/%(Filename)%(Extension)" Condition="Exists('../../.assets/en-es-it-pt.tzf') And Exists('../../.assets/silero_vad.onnx') And Exists('../../.assets/tinypar.tpar')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

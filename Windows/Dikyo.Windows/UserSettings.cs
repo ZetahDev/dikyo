@@ -19,6 +19,8 @@ public sealed class UserSettings
     public string PolishModel { get; set; } = "";
     public bool DuckAudio { get; set; } = true;
     public int DuckPercent { get; set; } = 15;
+    public bool HistoryEnabled { get; set; }
+    public int HistoryRetentionDays { get; set; } = 7;
     public bool LearnCorrections { get; set; }
     public int ObservationSeconds { get; set; } = 30;
     public uint HotKeyModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
@@ -51,13 +53,13 @@ public static class VocabularyRules
         var list = new List<(int Index, int Length, string Text)>();
         foreach (var entry in entries.OrderByDescending(e => e.SpokenForm.Length))
         {
-            var tokens = Tokens.Matches(entry.SpokenForm).Select(m => m.Value).ToArray();
+            var tokens = UnicodeWordRules.Tokens(entry.SpokenForm).ToArray();
             if (tokens.Length == 0) continue;
             string term = tokens.Length > 1 ? string.Join(@"[\s\p{P}]+", tokens.Select(Regex.Escape)) : Regex.Escape(entry.SpokenForm);
             string pattern = @"(?<![\p{L}\p{M}\p{N}_])" + term + @"(?![\p{L}\p{M}\p{N}_])";
             foreach (Match match in Regex.Matches(input, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             {
-                if (list.Any(r => r.Index < match.Index + match.Length && match.Index < r.Index + r.Length)) continue;
+                if (!UnicodeWordRules.HasBoundaries(input,match.Index,match.Length) || list.Any(r => r.Index < match.Index + match.Length && match.Index < r.Index + r.Length)) continue;
                 list.Add((match.Index, match.Length, entry.Spelling));
             }
         }

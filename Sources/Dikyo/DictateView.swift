@@ -133,7 +133,7 @@ struct DictateView: View {
             }
             .frame(height: 99)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-            Text("No se guardan grabaciones ni historial en disco.").font(.caption2).foregroundStyle(.secondary)
+            Text("Nunca se guardan grabaciones. Historial opcional en Configuración.").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 365)

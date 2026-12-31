@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controller: DictationController!
     private var overlay: DictationOverlay!
     private var activityObserver: NSObjectProtocol?
+    private var historyTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -58,7 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { @MainActor in self?.controller.refreshPermissions() }
         }
         Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Permission check: accessibility=\(AXIsProcessTrusted(), privacy: .public)")
+        controller.offerVolumeRecovery()
         controller.warm()
+        historyTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.controller.history.prune() }
+        }
         if !UserDefaults.standard.bool(forKey: "didShowWelcome") {
             UserDefaults.standard.set(true, forKey: "didShowWelcome")
             DispatchQueue.main.async { [weak self] in self?.togglePopover() }
@@ -97,6 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
                 PolishSettingsView(controller: controller)
                     .tabItem { Label("Redacción", systemImage: "text.alignleft") }
+
+                HistorySettingsView(store: controller.history)
+                    .tabItem { Label("Historial", systemImage: "clock") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window
@@ -135,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        historyTimer?.invalidate()
         controller.cancel()
         if let activityObserver { NSWorkspace.shared.notificationCenter.removeObserver(activityObserver) }
     }

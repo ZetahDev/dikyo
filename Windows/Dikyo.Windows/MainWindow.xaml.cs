@@ -17,6 +17,10 @@ public partial class MainWindow : Window
 {
     private readonly UserSettings settings = UserSettings.Load();
     private readonly AudioCapture audio = new();
+    private readonly HistoryStore history;
+    private readonly System.Windows.Threading.DispatcherTimer historyTimer;
+    private Guid? historyTicket;
+    private HistoryWindow? historyWindow;
     private readonly OutputDucking output = new();
     private readonly LocalTextModel textModel = new();
     private string activePolishMode="off", activePolishModel="";
@@ -31,13 +35,17 @@ public partial class MainWindow : Window
     private CancellationTokenSource? observation;
     private VocabularyEntry? pending;
     private string last = "";
-    private bool ready, recording, busy, closing, capturing;
+    private bool ready, recording, busy, closing, capturing, recoveryOffered, recoveringVolume;
     private sealed record Choice(string Value,string Label);
     private sealed record Row(VocabularyEntry Entry,string Display);
 
     public MainWindow()
     {
         InitializeComponent();
+        history=new(settings.HistoryEnabled,settings.HistoryRetentionDays);
+        historyTimer=new() { Interval=TimeSpan.FromMinutes(1) };
+        historyTimer.Tick+=(_,_)=>history.Prune();
+        historyTimer.Start();
         LanguageBox.ItemsSource=new[]{new Choice("es","Español"),new Choice("en","English"),new Choice("pt","Português"),new Choice("it","Italiano")};
         LanguageBox.DisplayMemberPath="Label"; LanguageBox.SelectedValuePath="Value"; LanguageBox.SelectedValue=settings.Language;
         var devices=AudioCapture.Devices().Select(d=>new Choice(d.Id.ToString(),d.Name)).ToList();
@@ -73,9 +81,35 @@ public partial class MainWindow : Window
         Deactivated+=(_,_)=>CancelHotkeyCapture();
         ready=true;
         Loaded+=async(_,_)=>{
+            if(!recoveryOffered)
+            {
+                recoveryOffered=true;
+                if(output.HasPendingRecovery)
+                {
+                    recoveringVolume=true;
+                    var choice=MessageBox.Show(this,
+                        "Dikyo detectó una reducción de volumen pendiente. Solo restaurará el mismo dispositivo si sigue en el nivel reducido. ¿Restaurar el volumen anterior? Elige No para conservar el nivel actual.",
+                        "Recuperar volumen",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
+                    bool recovered=output.Recover(choice==MessageBoxResult.Yes);
+                    recoveringVolume=false;
+                    if(!recovered)MessageBox.Show(this,"No se pudo completar la recuperación. Vuelve a abrir Dikyo para intentarlo.",
+                        "Recuperar volumen",MessageBoxButton.OK,MessageBoxImage.Information);
+                }
+            }
             try { await Task.Run(recognizer.Warm); if(!recording&&!busy) StatusText.Text="Motor listo. Usa el atajo en cualquier campo editable."; }
             catch(Exception ex) { StatusText.Text=ex.Message; }
         };
+    }
+
+    private void OpenHistory(object sender,RoutedEventArgs e)
+    {
+        if(historyWindow is null)
+        {
+            historyWindow=new(history,settings,Save) { Owner=this };
+            historyWindow.Closed+=(_,_)=>historyWindow=null;
+            historyWindow.Show();
+        }
+        else historyWindow.Activate();
     }
 
     private void ShowSettings() { Show(); WindowState=WindowState.Normal; Activate(); }
@@ -89,6 +123,8 @@ public partial class MainWindow : Window
     {
         if(closing)return;
         closing=true;
+        historyTimer.Stop();
+        historyWindow?.Close();
         Cancel();
         while(busy) await Task.Delay(50);
         output.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
@@ -97,12 +133,13 @@ public partial class MainWindow : Window
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
     private async void Toggle()
     {
-        if(closing||busy||capturing) return;
+        if(closing||busy||capturing||recoveringVolume) return;
         if(!recording)
         {
             observation?.Cancel(); pending=null; last="";
             target=InsertionTarget.Capture();
             activePolishMode=settings.PolishMode; activePolishModel=settings.PolishModel;
+            historyTicket=history.Enabled?history.Begin(target?.PermitsHistory()==true):null;
             try
             {
                 if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
@@ -121,6 +158,7 @@ public partial class MainWindow : Window
         if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
         recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
+        var ticket=historyTicket; historyTicket=null;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
         {
@@ -149,6 +187,9 @@ public partial class MainWindow : Window
             if(settings.AutoInsert && target is not null)
             {
                 var outcome=await target.PasteAsync(result,settings.LearnCorrections,token);
+                token.ThrowIfCancellationRequested();
+                if(ticket is not null && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
+                    history.Record(result,ticket,target.PermitsHistory());
                 if(outcome.Outcome==PasteOutcome.Inserted)
                 {
                     StatusText.Text=polishFallback?"Texto original insertado: modelo local no disponible.":"Texto insertado.";
@@ -162,7 +203,10 @@ public partial class MainWindow : Window
                 if(polishFallback) message+=" Se conservó el original.";
                 StatusText.Text=message; overlay.Render(message,last,copy:true);
             }
-            else { StatusText.Text=polishFallback?"Texto original listo: modelo local no disponible.":"Texto listo."; overlay.Render(StatusText.Text,last,copy:true); }
+            else {
+                if(ticket is not null) history.Record(result,ticket,target?.PermitsHistory()==true);
+                StatusText.Text=polishFallback?"Texto original listo: modelo local no disponible.":"Texto listo.";
+                overlay.Render(StatusText.Text,last,copy:true); }
         }
         catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
         catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message,last.Length==0?null:last,copy:last.Length>0); }
@@ -186,7 +230,7 @@ public partial class MainWindow : Window
     }
     private async void Cancel()
     {
-        observation?.Cancel(); pending=null; work?.Cancel();
+        observation?.Cancel(); pending=null; work?.Cancel(); historyTicket=null;
         if(recording)
         {
             recording=false; busy=true; hotkey?.SetEscapeEnabled(false);
@@ -200,7 +244,7 @@ public partial class MainWindow : Window
     {
         // Ignore late events from earlier recordings or an intentional stop/cancel.
         if(!recording || captureId!=id) return;
-        recording=false; busy=true; captureId=Guid.Empty;
+        recording=false; busy=true; captureId=Guid.Empty; historyTicket=null;
         work?.Cancel();
         hotkey?.SetEscapeEnabled(false);
         output.End();
@@ -248,19 +292,66 @@ public partial class MainWindow : Window
     private void Accept()
     {
         if(pending is null)return;
-        SaveEntry(pending); pending=null; overlay.Hide();
+        if(SaveEntry(pending)) {pending=null; overlay.Hide();}
     }
-    private void SaveEntry(VocabularyEntry entry)
+    private bool SaveEntry(VocabularyEntry entry)
     {
-        settings.Vocabulary.RemoveAll(e=>e.SpokenForm.Equals(entry.SpokenForm,StringComparison.OrdinalIgnoreCase));
-        settings.Vocabulary.Add(entry); Save(); UpdateVocabulary();
+        try
+        {
+            var rule=PortableDictionary.ValidateRule(entry.SpokenForm,entry.Spelling);
+            var updated=settings.Vocabulary.Where(e=>PortableDictionary.Key(e.SpokenForm)!=PortableDictionary.Key(rule.SpokenForm)).ToList();
+            if(updated.Count>=PortableDictionary.MaximumEntries) throw new InvalidDataException("El diccionario admite hasta 500 entradas.");
+            updated.Add(rule);
+            PersistVocabulary(updated);
+            DictionaryStatus.Text="Palabra guardada.";
+            return true;
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se guardó: "+ex.Message; return false; }
     }
+
+    private void PersistVocabulary(System.Collections.Generic.List<VocabularyEntry> entries)
+    {
+        var original=settings.Vocabulary;
+        settings.Vocabulary=entries;
+        try { settings.Save(); }
+        catch { settings.Vocabulary=original; throw; }
+        UpdateVocabulary();
+    }
+
     private void AddVocabulary(object sender,RoutedEventArgs e)
     {
-        var spoken=SpokenBox.Text.Trim(); var spelling=SpellingBox.Text.Trim();
-        if(spoken.Length<1||spelling.Length<1)return;
-        SaveEntry(new(spoken,spelling)); SpokenBox.Clear(); SpellingBox.Clear();
+        var spelling=SpellingBox.Text;
+        var spoken=string.IsNullOrWhiteSpace(SpokenBox.Text)?spelling:SpokenBox.Text;
+        if(SaveEntry(new(spoken,spelling))) { SpokenBox.Clear(); SpellingBox.Clear(); }
     }
+
+    private void ImportDictionary(object sender,RoutedEventArgs e)
+    {
+        if(recording||busy||capturing) return;
+        var picker=new Microsoft.Win32.OpenFileDialog { Title="Importar diccionario Dikyo", Filter="Diccionario JSON (*.json)|*.json", Multiselect=false };
+        if(picker.ShowDialog(this)!=true || recording||busy||capturing) return;
+        try
+        {
+            var plan=PortableDictionary.Merge(PortableDictionary.Read(picker.FileName),settings.Vocabulary);
+            PersistVocabulary(plan.Entries);
+            DictionaryStatus.Text=$"Importadas: {plan.Added}. Existentes conservadas: {plan.Skipped}.";
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se importó: "+ex.Message; }
+    }
+
+    private void ExportDictionary(object sender,RoutedEventArgs e)
+    {
+        if(recording||busy||capturing) return;
+        var picker=new Microsoft.Win32.SaveFileDialog { Title="Exportar diccionario Dikyo", Filter="Diccionario JSON (*.json)|*.json", FileName="dikyo-dictionary.json", DefaultExt=".json", AddExtension=true, OverwritePrompt=true };
+        if(picker.ShowDialog(this)!=true || recording||busy||capturing) return;
+        try
+        {
+            PortableDictionary.Write(picker.FileName,settings.Vocabulary);
+            DictionaryStatus.Text=$"Diccionario exportado ({settings.Vocabulary.Count} entradas).";
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se exportó: "+ex.Message; }
+    }
+
     private void RemoveVocabulary(object sender,RoutedEventArgs e)
     {
         if(VocabularyList.SelectedItem is not Row row)return;
