@@ -102,5 +102,8 @@ enum MicrophonePreviewPolicy {
     static func mayStart(preview: MicrophonePreviewState, dictationIdle: Bool) -> Bool {
         preview == .idle && dictationIdle
     }
+    static func acceptsAuthorization(state: MicrophonePreviewState, generation: UUID, token: UUID) -> Bool {
+        state == .requesting && generation == token
+    }
     static func expired(start: TimeInterval, now: TimeInterval) -> Bool { now - start >= timeout }
 }

@@ -21,6 +21,14 @@ final class MicrophoneTests: XCTestCase {
         XCTAssertThrowsError(try MicrophoneDevices.resolve("usb-a", in: [replacement]))
     }
 
+    func testPermissionContinuationIsInvalidatedWhenPreviewStops() {
+        let request = UUID()
+        XCTAssertTrue(MicrophonePreviewPolicy.acceptsAuthorization(state: .requesting, generation: request, token: request))
+        XCTAssertFalse(MicrophonePreviewPolicy.acceptsAuthorization(state: .idle, generation: UUID(), token: request))
+        XCTAssertFalse(MicrophonePreviewPolicy.acceptsAuthorization(state: .requesting, generation: UUID(), token: request))
+        XCTAssertFalse(MicrophonePreviewPolicy.acceptsAuthorization(state: .listening, generation: request, token: request))
+    }
+
     func testPreviewIsExclusiveAndBounded() {
         XCTAssertTrue(MicrophonePreviewPolicy.mayStart(preview: .idle, dictationIdle: true))
         XCTAssertFalse(MicrophonePreviewPolicy.mayStart(preview: .idle, dictationIdle: false))

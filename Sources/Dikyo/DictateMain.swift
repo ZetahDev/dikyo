@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         if let window = notification.object as? NSWindow, window === settingsWindow {
             shortcuts.cancel()
-            if controller.microphones.state == .listening { controller.microphones.stop() }
+            controller.microphones.stop(message: "Prueba detenida al salir de Configuración. Pulsa Probar para intentarlo de nuevo.")
         }
     }
 

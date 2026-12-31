@@ -47,7 +47,7 @@ final class MicrophonePreview: ObservableObject {
         generation = token
         Task { @MainActor [weak self] in
             let authorized = await AVCaptureDevice.requestAccess(for: .audio)
-            guard let self, self.generation == token, self.state == .requesting else { return }
+            guard let self, MicrophonePreviewPolicy.acceptsAuthorization(state: self.state, generation: self.generation, token: token) else { return }
             guard authorized else { self.stop(message: "Permite el micrófono en Ajustes del Sistema."); return }
             do {
                 try self.capture.start(device: self.selection, preview: true)
