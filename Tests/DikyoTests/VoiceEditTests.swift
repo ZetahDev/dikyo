@@ -27,6 +27,20 @@ final class VoiceEditTests: XCTestCase {
         XCTAssertFalse(PasteSnapshot.confirmsReplacement(expected: expected!, after: .init(value: "hello world! hello", characterCount: nil)))
         XCTAssertNil(PasteSnapshot.replacing(before: before, selection: .init(text: "wrong", range: NSRange(location: 0, length: 5)), with: "hi"))
     }
+    func testEditKeepsModelBoundaryWhitespace() async throws {
+        let model = LocalTextModel { req in
+            switch req.url!.path {
+            case "/api/status": return (Data(#"{"cloud":{"disabled":true}}"#.utf8), 200)
+            case "/api/tags": return (Data(#"{"models":[{"name":"test","size":1}]}"#.utf8), 200)
+            case "/api/chat": return (Data(#"{"message":{"role":"assistant","content":"Hola mundo\n"},"done":true}"#.utf8), 200)
+            default: throw LocalTextError.invalidResponse
+            }
+        }
+        let raw = try await model.transform("Hola mundo\n", instruction: VoiceEdit.instruction, model: "test", preserveWhitespace: true)
+        XCTAssertEqual(raw, "Hola mundo\n")
+        let polished = try await model.transform("Hola mundo\n", instruction: "polish", model: "test")
+        XCTAssertEqual(polished, "Hola mundo")
+    }
     func testSelectionIdentityIncludesRange() {
         let a = SelectedTextSnapshot(text: "hola", range: NSRange(location: 0, length: 4))
         let b = SelectedTextSnapshot(text: "hola", range: NSRange(location: 6, length: 4))

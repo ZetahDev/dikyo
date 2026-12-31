@@ -129,6 +129,14 @@ string? replacement=InsertionTarget.Replacing("hello world! hello",0,"hello worl
 Require(replacement=="hello! hello" && InsertionTarget.ConfirmsReplacement(replacement!,"hello! hello"),"verify shortened replacement even when occurrence count unchanged");
 Require(!InsertionTarget.ConfirmsReplacement(replacement!,"hello world! hello"),"reject unchanged field");
 Require(InsertionTarget.Replacing("hello world! hello",0,"wrong","hi") is null,"reject mismatched selection");
+var boundaryModel=new LocalTextModel((request,token)=>Task.FromResult((200,request.RequestUri!.AbsolutePath switch {
+    "/api/status"=>"{\"cloud\":{\"disabled\":true}}",
+    "/api/tags"=>"{\"models\":[{\"name\":\"test\",\"size\":1}]}",
+    "/api/chat"=>"{\"message\":{\"role\":\"assistant\",\"content\":\"Hola mundo\\n\"},\"done\":true}",
+    _=>throw new InvalidOperationException()
+})));
+Require(await boundaryModel.TransformAsync("Hola mundo\n",VoiceEdit.Instruction,"test",preserveWhitespace:true)=="Hola mundo\n","voice edit preserves boundary newline");
+Require(await boundaryModel.TransformAsync("Hola mundo\n","polish","test")=="Hola mundo","polishing still trims");
 
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {

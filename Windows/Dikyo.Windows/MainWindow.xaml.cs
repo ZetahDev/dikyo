@@ -153,7 +153,7 @@ public partial class MainWindow : Window
                 StatusText.Text="Editando con el modelo local…"; overlay.Render(StatusText.Text);
                 try
                 {
-                    string updated=await textModel.TransformAsync(VoiceEdit.Payload(selection.Text,result),VoiceEdit.Instruction,activePolishModel,token);
+                    string updated=await textModel.TransformAsync(VoiceEdit.Payload(selection.Text,result),VoiceEdit.Instruction,activePolishModel,token,preserveWhitespace:true);
                     token.ThrowIfCancellationRequested();
                     if(updated==selection.Text) { StatusText.Text="El modelo no propuso cambios."; overlay.Render(StatusText.Text); return; }
                     last=updated; editPreview=(target,selection,updated);

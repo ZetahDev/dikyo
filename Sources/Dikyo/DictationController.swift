@@ -231,7 +231,7 @@ final class DictationController: ObservableObject {
                     status = "Editando con el modelo local…"
                     do {
                         let payload = try VoiceEdit.payload(selected: selection.text, directive: text)
-                        let task = Task { try await LocalTextModel().transform(payload, instruction: VoiceEdit.instruction, model: model) }
+                        let task = Task { try await LocalTextModel().transform(payload, instruction: VoiceEdit.instruction, model: model, preserveWhitespace: true) }
                         polishTask = task
                         let result = try await task.value
                         guard current == generation else { return }
