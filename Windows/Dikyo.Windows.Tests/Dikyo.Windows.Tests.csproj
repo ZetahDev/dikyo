@@ -11,5 +11,6 @@
  <ItemGroup>
   <ProjectReference Include="../Dikyo.Windows/Dikyo.Windows.csproj"/>
   <None Update="Fixtures/*.wav" CopyToOutputDirectory="PreserveNewest"/>
+  <None Include="../../Tests/Fixtures/dictionary-*.json" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
  </ItemGroup>
 </Project>

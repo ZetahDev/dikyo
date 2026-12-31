@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ApplicationServices
 import os
 
@@ -70,6 +71,23 @@ struct InsertionTarget {
         return role == kAXTextFieldRole as String || role == kAXTextAreaRole as String ||
                role == kAXComboBoxRole as String || writableAttribute(element, kAXSelectedTextAttribute as CFString) ||
                writableAttribute(element, kAXValueAttribute as CFString)
+    }
+
+    /// History is more conservative than insertion: refuse unverifiable,
+    /// nonstandard, secure or password-like editors even with history enabled.
+    @MainActor
+    func permitsHistory() -> Bool {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let element, let current = Self.focused(pid), CFEqual(element, current),
+              !Self.isSecure(current), Self.isEditable(current),
+              let role = Self.stringAttribute(current, kAXRoleAttribute as CFString),
+              [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].map({ $0 as String }).contains(role) else { return false }
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute]
+            .compactMap { Self.stringAttribute(current, $0 as CFString) }
+        return labels.allSatisfy { label in
+            label.isEmpty || HistoryPrivacy.permits(label)
+        }
     }
 
     static func copy(_ text: String) {

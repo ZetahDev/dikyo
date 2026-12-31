@@ -52,3 +52,15 @@ Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se des
 En Configuración, selecciona la entrada predeterminada del sistema o un micrófono explícito. La selección se guarda por su identificador de punto de conexión, no por su índice temporal. La lista se actualiza mientras la ventana es visible. Si un micrófono explícito se desconecta, reconéctalo o selecciona otro; no se utiliza automáticamente una entrada diferente. Las preferencias de versiones anteriores guardadas únicamente como índice se sustituyen de forma segura por el valor predeterminado del sistema.
 
 **Probar micrófono** permite verificar el nivel RMS durante un máximo de 30 segundos, sin guardar ni transcribir audio, ni reproducirlo o cambiar ningún volumen. La prueba se detiene al cerrar o esconder la configuración. Detén la prueba para comenzar a dictar.
+
+El pulido opcional ofrece texto sin cambios, limpieza ligera o un modelo descargado en Ollama con nube desactivada. No instala modelos. Si falla, conserva el original; revisa los resultados antes de enviarlos.
+
+Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.
+
+### Diccionario portátil
+
+Usa Importar / Exportar en Configuración para compartir un JSON local con macOS. Se conservan las reglas existentes y se omiten las coincidencias; un archivo inválido o superior a la capacidad no cambia el diccionario. Consulta el [formato v1 compartido](../README.md#diccionario-personal).
+
+### Volume recovery
+
+If Dikyo stops unexpectedly while output is reduced, its next launch offers restoration or keeping the current volume. Restoration only applies to the original endpoint if its current level still matches the recorded lowered level. The temporary local recovery record contains only endpoint identity and original/lowered levels; no recording or transcript is written. If the device is unavailable, the record stays pending for a future launch or explicit discard.
