@@ -147,7 +147,7 @@ struct LocalTextModel {
         guard !candidate.isEmpty, candidate.utf8.count <= max(64, original.utf8.count * 2),
               candidate.utf8.count * 3 >= original.utf8.count else { return false }
         // Do not silently change quantities, phone numbers or numeric technical identifiers.
-        let pattern = #"\d+(?:[.,:/-]\d+)*"#
+        let pattern = #"(?:[+−﹣－+＋-]\s*)?\d+(?:[.,:/-]\d+)*"#
         func numbers(_ value: String) -> [String] {
             let regex = try! NSRegularExpression(pattern: pattern)
             return regex.matches(in: value, range: NSRange(value.startIndex..., in: value))

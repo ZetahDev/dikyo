@@ -89,7 +89,7 @@ internal sealed class LocalTextModel
     {
         int input=Encoding.UTF8.GetByteCount(original), output=Encoding.UTF8.GetByteCount(candidate);
         if(output==0 || output>Math.Max(64,input*2) || output*3<input) return false;
-        const string pattern=@"\d+(?:[.,:/-]\d+)*";
+        const string pattern=@"(?:[+−﹣－+＋-]\s*)?\d+(?:[.,:/-]\d+)*";
         return Regex.Matches(original,pattern).Select(m=>m.Value)
             .SequenceEqual(Regex.Matches(candidate,pattern).Select(m=>m.Value));
     }
