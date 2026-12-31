@@ -95,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
                 AudioSettingsView(controller: controller)
                     .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
+                PolishSettingsView(controller: controller)
+                    .tabItem { Label("Redacción", systemImage: "text.alignleft") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window

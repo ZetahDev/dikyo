@@ -98,3 +98,7 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 - Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
 
 El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.
+
+### Pulido opcional del texto
+
+En Configuración → Redacción, elige sin cambios (valor inicial), limpieza ligera sin modelo o pulido mediante Ollama instalado en el equipo. La limpieza ligera es conservadora: solo elimina muletillas iniciales reconocibles. El modo Ollama requiere que su API local indique explícitamente que la nube está desactivada (consulta la [configuración sin nube](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)). Dikyo utiliza únicamente `127.0.0.1:11434`, verifica los modelos descargados y excluye los remotos; no instala Ollama, no descarga modelos, no utiliza credenciales ni envía audio. Si el modelo no está disponible, cambia números o devuelve un resultado inválido, conserva el dictado original. Una IA puede interpretar mal otros términos: revisa el texto antes de enviarlo. La traducción explícita no se pule automáticamente.

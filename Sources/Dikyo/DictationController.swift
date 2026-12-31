@@ -47,6 +47,15 @@ final class DictationController: ObservableObject {
     @Published var duckFraction: Double = UserDefaults.standard.object(forKey: "duckFraction") as? Double ?? 0.15 {
         didSet { UserDefaults.standard.set(duckFraction, forKey: "duckFraction") }
     }
+    @Published var polishMode: PolishMode = PolishMode(rawValue: UserDefaults.standard.string(forKey: "polishMode") ?? "") ?? .off {
+        didSet { UserDefaults.standard.set(polishMode.rawValue, forKey: "polishMode") }
+    }
+    @Published var polishModel: String = UserDefaults.standard.string(forKey: "polishModel") ?? "" {
+        didSet { UserDefaults.standard.set(polishModel, forKey: "polishModel") }
+    }
+    private var activePolishMode: PolishMode = .off
+    private var activePolishModel = ""
+    private var polishTask: Task<String, Error>?
     private let outputDucking = OutputDucking()
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
@@ -131,6 +140,7 @@ final class DictationController: ObservableObject {
         activeSource = language
         activeOutput = requestedMode == .translate ? translationTarget : .original
         activeAutoInsert = insertAutomatically
+        activePolishMode = polishMode; activePolishModel = polishModel
         refreshPermissions()
         overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
@@ -183,6 +193,7 @@ final class DictationController: ObservableObject {
         target = nil
         let sourceLanguage = activeSource, requestedOutput = activeOutput
         let shouldInsert = activeAutoInsert
+        let requestedPolish = activePolishMode, model = activePolishModel
         let entries = vocabulary.entries
         let hints = VocabularyRules.hints(entries)
         let current = generation
@@ -199,6 +210,21 @@ final class DictationController: ObservableObject {
                     setPhase(.idle); return
                 }
                 var final = text
+                var polishFallback = false
+                if requestedOutput == .original {
+                    switch requestedPolish {
+                    case .off: break
+                    case .light: final = LightPolish.apply(text)
+                    case .localModel:
+                        status = "Puliendo en el Mac…"
+                        let task = Task { try await LocalTextModel().polish(text, model: model) }
+                        polishTask = task
+                        do { final = try await task.value }
+                        catch { polishFallback = true }
+                        guard current == generation else { return }
+                        polishTask = nil
+                    }
+                }
                 if requestedOutput != .original, requestedOutput.rawValue != sourceLanguage.rawValue {
                     if #available(macOS 26.0, *) {
                         do {
@@ -242,7 +268,7 @@ final class DictationController: ObservableObject {
                 guard current == generation else { return }
                 overlayResult = result
                 overlayHasText = result != .inserted
-                status = result.message
+                status = polishFallback ? (result == .inserted ? "Texto original insertado (modelo local no disponible)" : result.message + " · Se conservó el original.") : result.message
                 Logger(subsystem: "com.zetahdev.ZetahDictate", category: "insertion").notice("Final outcome: \(result.rawValue, privacy: .public)")
                 setPhase(.idle)
             } catch {
@@ -264,6 +290,7 @@ final class DictationController: ObservableObject {
 
     private func cleanUpCapture(interrupted: Bool) {
         generation = UUID()
+        polishTask?.cancel(); polishTask = nil
         correctionObserver.stop()
         activeSuggestion = nil
         timer?.invalidate(); timer = nil
