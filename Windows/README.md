@@ -47,6 +47,8 @@ Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por 
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
 
+El pulido opcional ofrece texto sin cambios, limpieza ligera o un modelo descargado en Ollama con nube desactivada. No instala modelos. Si falla, conserva el original; revisa los resultados antes de enviarlos.
+
 Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.
 
 ### Diccionario portátil

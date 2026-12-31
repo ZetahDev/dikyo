@@ -17,6 +17,7 @@ internal static class HistoryPrivacy
 {
     // Conservative heuristics; arbitrary sensitive prose cannot be reliably identified.
     private static readonly Regex Sensitive = new(@"(?i)(password|passcode|passwd|contrase(?:ñ|n)a|clave\s+(?:secreta|de\s+acceso)|api[ _-]?key|token\s*(?:de\s+acceso|[:=])|private\s+key|clave\s+privada|\b(?:pin|otp|passphrase|secret|secreto|bearer)\b|c[oó]digo\s+(?:de\s+)?(?:verificaci[oó]n|seguridad)|\b(?:sk|ghp|gho|xox[baprs])[-_][a-z0-9_-]{12,}|\b(?:\d[ -]?){12,19}\b|^\s*\d{4,8}\s*$|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)",RegexOptions.CultureInvariant);
+    public static bool PermitsTransformation(string source,string output)=>Permits(source)&&Permits(output);
     public static bool Permits(string? text) => !string.IsNullOrWhiteSpace(text) && Encoding.UTF8.GetByteCount(text)<=16384 && !Sensitive.IsMatch(text);
 }
 

@@ -22,6 +22,9 @@ public partial class MainWindow : Window
     private Guid? historyTicket;
     private HistoryWindow? historyWindow;
     private readonly OutputDucking output = new();
+    private readonly LocalTextModel textModel = new();
+    private string activePolishMode="off", activePolishModel="";
+    private bool updatingModels;
     private readonly TinyRecognizer recognizer = new(Path.Combine(AppContext.BaseDirectory,"Models"));
     private readonly OverlayWindow overlay = new();
     private readonly Forms.NotifyIcon tray;
@@ -54,6 +57,13 @@ public partial class MainWindow : Window
         DuckPercentBox.ItemsSource=new[]{5,15,30,50};
         DuckPercentBox.SelectedItem=new[]{5,15,30,50}.Contains(settings.DuckPercent)?settings.DuckPercent:15;
         DuckPercentBox.IsEnabled=settings.DuckAudio;
+        PolishModeBox.ItemsSource=new[]{new Choice("off","Sin cambios"),new Choice("light","Limpieza ligera"),new Choice("localModel","Modelo local (Ollama)")};
+        PolishModeBox.DisplayMemberPath="Label"; PolishModeBox.SelectedValuePath="Value";
+        PolishModeBox.SelectedValue=settings.PolishMode;
+        if(PolishModeBox.SelectedIndex<0) PolishModeBox.SelectedIndex=0;
+        PolishModelBox.ItemsSource=string.IsNullOrEmpty(settings.PolishModel)?Array.Empty<string>():new[]{settings.PolishModel};
+        PolishModelBox.SelectedItem=settings.PolishModel;
+        PolishModelsPanel.Visibility=settings.PolishMode=="localModel"?Visibility.Visible:Visibility.Collapsed;
         UpdateVocabulary(); UpdateHotkeyLabel();
         audio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>CaptureInterrupted(id,error)));
         overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
@@ -128,6 +138,7 @@ public partial class MainWindow : Window
         {
             observation?.Cancel(); pending=null; last="";
             target=InsertionTarget.Capture();
+            activePolishMode=settings.PolishMode; activePolishModel=settings.PolishModel;
             historyTicket=history.Enabled?history.Begin(target?.PermitsHistory()==true):null;
             try
             {
@@ -157,7 +168,20 @@ public partial class MainWindow : Window
             if(settings.Sound) SystemSounds.Beep.Play();
             string language=settings.Language;
             var vocabulary=settings.Vocabulary.ToArray();
-            string result=await Task.Run(()=>VocabularyRules.Apply(vocabulary,recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary))));
+            string recognized=await Task.Run(()=>recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary)));
+            string result=VocabularyRules.Apply(vocabulary,recognized);
+            token.ThrowIfCancellationRequested();
+            bool polishFallback=false;
+            if(!string.IsNullOrWhiteSpace(result))
+            {
+                if(activePolishMode=="light") result=LightPolish.Apply(result);
+                else if(activePolishMode=="localModel")
+                {
+                    StatusText.Text="Puliendo localmente…"; overlay.Render("Puliendo localmente…");
+                    try { result=await textModel.PolishAsync(result,activePolishModel,token); }
+                    catch(Exception) when(!token.IsCancellationRequested) { polishFallback=true; }
+                }
+            }
             token.ThrowIfCancellationRequested();
             last=result;
             if(string.IsNullOrWhiteSpace(result)) { overlay.Render("No se reconoció voz."); StatusText.Text="No se reconoció voz."; return; }
@@ -165,23 +189,25 @@ public partial class MainWindow : Window
             {
                 var outcome=await target.PasteAsync(result,settings.LearnCorrections,token);
                 token.ThrowIfCancellationRequested();
-                if(ticket is not null && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
+                if(ticket is not null && HistoryPrivacy.PermitsTransformation(recognized,result) && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
                     history.Record(result,ticket,target.PermitsHistory());
                 if(outcome.Outcome==PasteOutcome.Inserted)
                 {
-                    StatusText.Text="Texto insertado.";
-                    overlay.Hide();
+                    StatusText.Text=polishFallback?"Texto original insertado: modelo local no disponible.":"Texto insertado.";
+                    if(polishFallback) overlay.Render(StatusText.Text); else overlay.Hide();
                     if(outcome.Scope is not null) _=ObserveAsync(target,outcome.Scope,settings.ObservationSeconds);
                     return;
                 }
                 var message=outcome.Outcome==PasteOutcome.Unverified
                     ?"No se pudo verificar la inserción. Comprueba el campo antes de copiar."
                     :"No se insertó automáticamente. Puedes copiar el texto.";
+                if(polishFallback) message+=" Se conservó el original.";
                 StatusText.Text=message; overlay.Render(message,last,copy:true);
             }
             else {
-                if(ticket is not null) history.Record(result,ticket,target?.PermitsHistory()==true);
-                StatusText.Text="Texto listo."; overlay.Render("Texto listo para copiar.",last,copy:true); }
+                if(ticket is not null && HistoryPrivacy.PermitsTransformation(recognized,result)) history.Record(result,ticket,target?.PermitsHistory()==true);
+                StatusText.Text=polishFallback?"Texto original listo: modelo local no disponible.":"Texto listo.";
+                overlay.Render(StatusText.Text,last,copy:true); }
         }
         catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
         catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message,last.Length==0?null:last,copy:last.Length>0); }
@@ -342,9 +368,28 @@ public partial class MainWindow : Window
         settings.DuckAudio=DuckAudioBox.IsChecked==true;
         if(DuckPercentBox.SelectedItem is int percent) settings.DuckPercent=percent;
         DuckPercentBox.IsEnabled=settings.DuckAudio;
+        settings.PolishMode=PolishModeBox.SelectedValue as string??"off";
+        if(!updatingModels && PolishModelBox.SelectedItem is string model) settings.PolishModel=model;
+        PolishModelsPanel.Visibility=settings.PolishMode=="localModel"?Visibility.Visible:Visibility.Collapsed;
         settings.LearnCorrections=LearnBox.IsChecked==true;
         if(!settings.LearnCorrections) observation?.Cancel();
         Save();
+    }
+    private async void FindPolishModels(object sender,RoutedEventArgs e)
+    {
+        if(recording||busy) return;
+        FindPolishModelsButton.IsEnabled=false;
+        try
+        {
+            var models=await textModel.AvailableModelsAsync();
+            updatingModels=true;
+            PolishModelBox.ItemsSource=models;
+            if(models.Contains(settings.PolishModel)) PolishModelBox.SelectedItem=settings.PolishModel;
+            else { settings.PolishModel=""; PolishModelBox.SelectedIndex=-1; Save(); }
+            PolishFeedback.Text=models.Length>0?"Ollama sin nube: conexión válida.":"No hay modelos descargados.";
+        }
+        catch(Exception) { PolishFeedback.Text="No se pudo comprobar Ollama sin nube. Revisa la configuración."; }
+        finally { updatingModels=false; FindPolishModelsButton.IsEnabled=true; }
     }
     private void Save() { try { settings.Save(); } catch(Exception ex) { StatusText.Text="No se pudo guardar: "+ex.Message; } }
     private void UpdateHotkeyLabel()

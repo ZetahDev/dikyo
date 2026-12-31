@@ -37,7 +37,7 @@ Opcionalmente activa **Sugerir correcciones después de dictar** y elige 15 o 30
 ## Privacidad
 
 - Grabación bajo demanda, duración máxima cinco minutos. El audio se conserva únicamente en memoria y se descarta al finalizar.
-- El último texto solo vive en memoria por defecto. El historial local puede activarse voluntariamente; no hay telemetría propia, llamadas a APIs ni un servidor. Para recuperar el volumen tras un cierre inesperado solo se guarda temporalmente el identificador del dispositivo, el control de volumen y sus niveles original y reducido.
+- El último texto solo vive en memoria por defecto. El historial local puede activarse voluntariamente; no hay telemetría propia ni llamadas a servicios externos; el pulido Ollama opcional usa su API local. Para recuperar el volumen tras un cierre inesperado solo se guarda temporalmente el identificador del dispositivo, el control de volumen y sus niveles original y reducido.
 - El atajo está registrado con Carbon, no intercepta lo que escribes.
 - Inserción mediante Cmd+V en el campo original validado por Accesibilidad. Para el pegado automático, Dikyo conserva los formatos existentes del portapapeles en RAM, utiliza texto marcado como transitorio, y restaura el contenido anterior al terminar, siempre que no hayas copiado algo nuevo durante el proceso. Si no puede respaldar el contenido de forma segura (por ejemplo, archivos prometidos, datos protegidos o más de 64 MiB), ofrece el botón Copiar sin sobrescribirlo. Solo el botón Copiar deja el dictado en el portapapeles intencionalmente. Algunos gestores de historial que no respetan las marcas transitorias pueden registrar el cambio temporal. La confirmación de inserción requiere comprobar que el valor del editor cambió y contiene el texto; si el editor no permite verificarlo, se muestra el botón Copiar sin repetir el pegado automáticamente. Puedes desactivar inserción automática.
 - Si cambia el campo, no se inserta el texto. Se excluyen los campos seguros identificables por macOS. No se envía ningún mensaje.
@@ -109,6 +109,10 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 - Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
 
 El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.
+
+### Pulido opcional del texto
+
+En Configuración → Redacción, elige sin cambios (valor inicial), limpieza ligera sin modelo o pulido mediante Ollama instalado en el equipo. La limpieza ligera es conservadora: solo elimina muletillas iniciales reconocibles. El modo Ollama requiere que su API local indique explícitamente que la nube está desactivada (consulta la [configuración sin nube](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)). Dikyo utiliza únicamente `127.0.0.1:11434`, verifica los modelos descargados y excluye los remotos; no instala Ollama, no descarga modelos, no utiliza credenciales ni envía audio. Si el modelo no está disponible, cambia números o devuelve un resultado inválido, conserva el dictado original. Una IA puede interpretar mal otros términos: revisa el texto antes de enviarlo. La traducción explícita no se pule automáticamente.
 
 ### Historial local (opcional)
 

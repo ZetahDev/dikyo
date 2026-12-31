@@ -100,6 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
                 AudioSettingsView(controller: controller)
                     .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
+                PolishSettingsView(controller: controller)
+                    .tabItem { Label("Redacción", systemImage: "text.alignleft") }
+
                 HistorySettingsView(store: controller.history)
                     .tabItem { Label("Historial", systemImage: "clock") }
             }.padding(.top, 12))
