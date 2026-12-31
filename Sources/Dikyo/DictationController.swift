@@ -371,7 +371,7 @@ final class DictationController: ObservableObject {
         Task {
             let outcome = await edit.target.paste(edit.result, isCurrent: {
                 self.generation == current && edit.target.selectedText() == edit.selection
-            })
+            }, replacement: edit.selection)
             guard self.generation == current else { return }
             overlayResult = outcome
             overlayHasText = outcome != .inserted

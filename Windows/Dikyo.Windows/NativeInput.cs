@@ -160,6 +160,42 @@ internal sealed class InsertionTarget
         catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return false; }
     }
 
+    private static string? TextPatternSnapshot(AutomationElement item)
+    {
+        try
+        {
+            if(item.TryGetCurrentPattern(TextPattern.Pattern,out var pattern) && pattern is TextPattern text)
+            {
+                string value=text.DocumentRange.GetText(50001);
+                return value.Length<=50000?value:null;
+            }
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+        return null;
+    }
+    private static string? ExpectedReplacement(AutomationElement item,Selection selection,string replacement)
+    {
+        try
+        {
+            if(!item.TryGetCurrentPattern(TextPattern.Pattern,out var pattern)||pattern is not TextPattern text) return null;
+            var document=text.DocumentRange;
+            var prefix=document.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection.Range,TextPatternRangeEndpoint.Start);
+            return Replacing(document.GetText(50001),prefix.GetText(50001).Length,selection.Text,replacement);
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
+    }
+
+    internal static string? Replacing(string before,int start,string selection,string replacement)
+    {
+        if(before.Length>50000 || start<0 || start>before.Length-selection.Length ||
+           !before.AsSpan(start,selection.Length).SequenceEqual(selection.AsSpan())) return null;
+        return before.Remove(start,selection.Length).Insert(start,replacement);
+    }
+
+    internal static bool ConfirmsReplacement(string expected,string? actual) =>
+        actual is not null && string.Equals(expected.Normalize(),actual.Normalize(),StringComparison.Ordinal);
+
     public async Task<PasteResult> PasteAsync(string text, bool learn, CancellationToken cancellation, Selection? requiredSelection=null)
     {
         var current = Current();
@@ -168,7 +204,14 @@ internal sealed class InsertionTarget
         if (ModifiersHeld()) return new(PasteOutcome.Denied);
         current = Current();
         if (current is null) return new(PasteOutcome.FocusChanged);
-        string? before = Snapshot(current);
+        string? before = requiredSelection is null?Snapshot(current):TextPatternSnapshot(current);
+        string? expected=null;
+        if(requiredSelection is not null)
+        {
+            if(!MatchesSelection(requiredSelection)) return new(PasteOutcome.FocusChanged);
+            expected=ExpectedReplacement(current,requiredSelection,text);
+            if(expected is null) return new(PasteOutcome.Denied);
+        }
         // Do not touch the clipboard, even temporarily. Control characters can
         // trigger an app action, so leave multiline text for explicit Copy.
         if (text.Length > 4000 || text.Any(char.IsControl) || before is null)
@@ -183,8 +226,8 @@ internal sealed class InsertionTarget
             await Task.Delay(100,cancellation);
             current = Current();
             if (current is null) break;
-            string? after = Snapshot(current);
-            if (Confirm(before, after, text))
+            string? after = requiredSelection is null?Snapshot(current):TextPatternSnapshot(current);
+            if (expected is not null?ConfirmsReplacement(expected,after):Confirm(before,after,text))
             {
                 CorrectionScope? scope = learn && before != null && !before.Contains(text,StringComparison.Ordinal) && after != null
                     ? CorrectionScope.Make(after,text) : null;

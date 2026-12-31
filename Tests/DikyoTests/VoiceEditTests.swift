@@ -15,6 +15,18 @@ final class VoiceEditTests: XCTestCase {
         XCTAssertThrowsError(try VoiceEdit.payload(selected: String(repeating: "a", count: 12_001), directive: "resume"))
         XCTAssertThrowsError(try VoiceEdit.payload(selected: "hola", directive: String(repeating: "b", count: 3_001)))
     }
+    func testCJKPayloadStaysWithinTransportBudget() throws {
+        XCTAssertLessThanOrEqual(try VoiceEdit.payload(selected: String(repeating: "汉", count: 4_000), directive: "resume").utf8.count, 24_000)
+    }
+    func testReplacementUsesExactSelectionInsteadOfOccurrenceCount() {
+        let before = PasteSnapshot(value: "hello world! hello", characterCount: nil)
+        let selection = SelectedTextSnapshot(text: "hello world", range: NSRange(location: 0, length: 11))
+        let expected = PasteSnapshot.replacing(before: before, selection: selection, with: "hello")
+        XCTAssertEqual(expected, "hello! hello")
+        XCTAssertTrue(PasteSnapshot.confirmsReplacement(expected: expected!, after: .init(value: "hello! hello", characterCount: nil)))
+        XCTAssertFalse(PasteSnapshot.confirmsReplacement(expected: expected!, after: .init(value: "hello world! hello", characterCount: nil)))
+        XCTAssertNil(PasteSnapshot.replacing(before: before, selection: .init(text: "wrong", range: NSRange(location: 0, length: 5)), with: "hi"))
+    }
     func testSelectionIdentityIncludesRange() {
         let a = SelectedTextSnapshot(text: "hola", range: NSRange(location: 0, length: 4))
         let b = SelectedTextSnapshot(text: "hola", range: NSRange(location: 6, length: 4))

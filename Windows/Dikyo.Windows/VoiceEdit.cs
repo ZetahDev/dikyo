@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Text.Json;
+using System.Text.Encodings.Web;
 
 namespace Dikyo.Windows;
 
@@ -12,6 +13,8 @@ internal static class VoiceEdit
         if(string.IsNullOrWhiteSpace(selected)||Encoding.UTF8.GetByteCount(selected)>12_000||
            string.IsNullOrWhiteSpace(directive)||Encoding.UTF8.GetByteCount(directive)>3_000)
             throw new InvalidOperationException("Selecciona texto y dicta una instrucción breve.");
-        return JsonSerializer.Serialize(new {selected_text=selected,spoken_instruction=directive});
+        string payload=JsonSerializer.Serialize(new {selected_text=selected,spoken_instruction=directive},new JsonSerializerOptions { Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        if(Encoding.UTF8.GetByteCount(payload)>24_000) throw new InvalidOperationException("La selección codificada es demasiado larga.");
+        return payload;
     }
 }

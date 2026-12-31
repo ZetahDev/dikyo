@@ -12,6 +12,10 @@ enum VoiceEdit {
               selected.utf8.count <= 12_000,
               !directive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               directive.utf8.count <= 3_000 else { throw LocalTextError.tooLarge }
-        return String(decoding: try JSONEncoder().encode(Input(selected_text: selected, spoken_instruction: directive)), as: UTF8.self)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let data = try encoder.encode(Input(selected_text: selected, spoken_instruction: directive))
+        guard data.count <= 24_000 else { throw LocalTextError.tooLarge }
+        return String(decoding: data, as: UTF8.self)
     }
 }

@@ -115,7 +115,7 @@ struct InsertionTarget {
     }
 
     @MainActor
-    func paste(_ text: String, isCurrent: () -> Bool, onVerified: ((CorrectionScope) -> Void)? = nil) async -> InsertionResult {
+    func paste(_ text: String, isCurrent: () -> Bool, onVerified: ((CorrectionScope) -> Void)? = nil, replacement: SelectedTextSnapshot? = nil) async -> InsertionResult {
         func report(_ result: InsertionResult) -> InsertionResult {
             Self.logger.notice("Insertion outcome: \(result.rawValue, privacy: .public)")
             return result
@@ -153,6 +153,14 @@ struct InsertionTarget {
         // web and custom text editors return success but silently ignore it.
         // Use a real Cmd+V without retaining the transcript in the user's clipboard.
         let before = Self.textSnapshot(finalFocus)
+        let expectedReplacement: String?
+        if let replacement {
+            guard selectedText() == replacement,
+                  let expected = PasteSnapshot.replacing(before: before, selection: replacement, with: text) else {
+                return report(.focusChanged)
+            }
+            expectedReplacement = expected
+        } else { expectedReplacement = nil }
         guard let clipboard = TemporaryClipboard.begin(text: text) else {
             return report(.clipboardUnavailable)
         }
@@ -161,7 +169,8 @@ struct InsertionTarget {
             return report(restoration == .failed ? .clipboardRestoreFailed : result)
         }
         guard isCurrent(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let pasteFocus = Self.focused(pid), CFEqual(finalFocus, pasteFocus), !Self.isSecure(pasteFocus) else {
+              let pasteFocus = Self.focused(pid), CFEqual(finalFocus, pasteFocus), !Self.isSecure(pasteFocus),
+              replacement == nil || selectedText() == replacement else {
             return finish(.focusChanged)
         }
         down.flags = .maskCommand
@@ -177,7 +186,9 @@ struct InsertionTarget {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                   let updated = Self.focused(pid), CFEqual(finalFocus, updated) else { break }
             let after = Self.textSnapshot(updated)
-            if PasteSnapshot.confirmsInsertion(before: before, after: after, transcript: text) {
+            let confirmed = expectedReplacement.map { PasteSnapshot.confirmsReplacement(expected: $0, after: after) }
+                ?? PasteSnapshot.confirmsInsertion(before: before, after: after, transcript: text)
+            if confirmed {
                 if let onVerified, let value = after.value, let prior = before.value,
                    !prior.precomposedStringWithCanonicalMapping.contains(text.precomposedStringWithCanonicalMapping),
                    let scope = CorrectionScope.make(field: value, inserted: text) {
@@ -206,6 +217,16 @@ struct InsertionTarget {
 struct PasteSnapshot: Equatable {
     let value: String?
     let characterCount: Int?
+
+    static func replacing(before: Self, selection: SelectedTextSnapshot, with replacement: String) -> String? {
+        guard let prior = before.value, let range = Range(selection.range, in: prior),
+              String(prior[range]) == selection.text else { return nil }
+        return prior.replacingCharacters(in: range, with: replacement)
+    }
+
+    static func confirmsReplacement(expected: String, after: Self) -> Bool {
+        after.value?.precomposedStringWithCanonicalMapping == expected.precomposedStringWithCanonicalMapping
+    }
 
     static func confirmsInsertion(before: Self, after: Self, transcript: String) -> Bool {
         // Count alone is not enough (a separate edit could occur while the paste is pending).

@@ -124,6 +124,11 @@ Require(invalidSelection,"voice edit rejects oversized selection");
 bool invalidDirective=false;
 try { _=VoiceEdit.Payload("hola"," "); } catch(InvalidOperationException) { invalidDirective=true; }
 Require(invalidDirective,"voice edit rejects empty directive");
+Require(System.Text.Encoding.UTF8.GetByteCount(VoiceEdit.Payload(new string('汉',4000),"resume"))<=24000,"voice edit CJK encoding budget");
+string? replacement=InsertionTarget.Replacing("hello world! hello",0,"hello world","hello");
+Require(replacement=="hello! hello" && InsertionTarget.ConfirmsReplacement(replacement!,"hello! hello"),"verify shortened replacement even when occurrence count unchanged");
+Require(!InsertionTarget.ConfirmsReplacement(replacement!,"hello world! hello"),"reject unchanged field");
+Require(InsertionTarget.Replacing("hello world! hello",0,"wrong","hi") is null,"reject mismatched selection");
 
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {
