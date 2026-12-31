@@ -129,7 +129,7 @@ public partial class MainWindow : Window
         }
         catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
         catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message,last.Length==0?null:last,copy:last.Length>0); }
-        finally { busy=false; work?.Dispose(); work=null; }
+        finally { busy=false; work?.Cancel(); work?.Dispose(); work=null; }
     }
     private async Task LimitRecordingAsync(CancellationToken token)
     {
