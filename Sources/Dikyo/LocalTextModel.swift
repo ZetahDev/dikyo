@@ -156,8 +156,9 @@ struct LocalTextModel {
         return numbers(original) == numbers(candidate)
     }
 
-    func polish(_ text: String, model: String) async throws -> String {
-        let result = try await transform(text, instruction: Self.polishInstruction, model: model)
+    func polish(_ text: String, model: String, style: WritingStyle = .general) async throws -> String {
+        let instruction = style.instruction.isEmpty ? Self.polishInstruction : Self.polishInstruction + "\n" + style.instruction
+        let result = try await transform(text, instruction: instruction, model: model)
         guard Self.acceptablePolish(original: text, candidate: result) else { throw LocalTextError.invalidResponse }
         return result
     }
