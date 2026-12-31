@@ -34,21 +34,22 @@ final class DictationOverlay {
             let point = NSEvent.mouseLocation
             screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main
         }
-        if phase == .idle && controller.overlayResult == nil && controller.activeSuggestion == nil && !controller.captureInterrupted {
+        if phase == .idle && controller.overlayResult == nil && controller.activeSuggestion == nil && !controller.captureInterrupted && controller.editPreview == nil {
             hide()
             return
         }
 
         let needsCopy = phase == .idle && controller.overlayResult != .inserted && controller.overlayHasText
         let needsSuggestion = phase == .idle && controller.activeSuggestion != nil
-        let width: CGFloat = needsCopy || needsSuggestion ? 365 : 320
-        let height: CGFloat = needsCopy || needsSuggestion ? 112 : 54
+        let needsEdit = phase == .idle && controller.editPreview != nil
+        let width: CGFloat = needsEdit ? 420 : (needsCopy || needsSuggestion ? 365 : 320)
+        let height: CGFloat = needsEdit ? 205 : (needsCopy || needsSuggestion ? 112 : 54)
         let display = screen ?? NSScreen.main
         guard let visible = display?.visibleFrame else { return }
         let rect = NSRect(x: visible.midX - width / 2, y: visible.minY + 14, width: width, height: height)
         panel.setFrame(rect, display: true)
         panel.orderFrontRegardless()
-        if phase == .idle && !needsCopy && !needsSuggestion {
+        if phase == .idle && !needsCopy && !needsSuggestion && !needsEdit {
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(self?.controller.captureInterrupted == true ? 7 : 2))
                 guard !Task.isCancelled else { return }
@@ -82,7 +83,7 @@ private struct OverlayContent: View {
                         .font(.system(size: 22, weight: .semibold))
                         .symbolEffect(.variableColor.iterative, options: .repeating)
                         .accessibilityHidden(true)
-                    Text(controller.mode == .translate ? "Traducir" : "Escuchando").font(.subheadline.weight(.semibold))
+                    Text(controller.mode == .translate ? "Traducir" : (controller.mode == .edit ? "Edición" : "Escuchando")).font(.subheadline.weight(.semibold))
                     Text(String(format: "%02d:%02d", controller.elapsed / 60, controller.elapsed % 60))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
@@ -99,7 +100,24 @@ private struct OverlayContent: View {
                     iconButton("xmark", label: "Cancelar") { controller.cancel() }
                 }
             case .idle:
-                if let suggestion = controller.activeSuggestion {
+                if let edit = controller.editPreview {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Revisar edición", systemImage: "pencil.and.outline").font(.headline)
+                            Spacer()
+                            iconButton("xmark", label: "Descartar edición") { controller.dismissEdit() }
+                        }
+                        ScrollView {
+                            Text(edit.result).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 108)
+                        HStack {
+                            Button("Copiar") { controller.copy(); dismiss() }
+                            Spacer()
+                            Button("Reemplazar selección") { controller.applyEdit() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                } else if let suggestion = controller.activeSuggestion {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Label("¿Añadir al diccionario?", systemImage: "text.book.closed")

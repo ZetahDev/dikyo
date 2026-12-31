@@ -236,6 +236,31 @@ var localModel=new LocalTextModel(async (request,token)=>{
 Require((await localModel.AvailableModelsAsync()).SequenceEqual(new[]{"test:latest"}),"filter remote models");
 Require(await localModel.PolishAsync("Eh, tengo 30 pesos","test:latest")=="Tengo 30 pesos.","local polishing response");
 
+using(var voice=JsonDocument.Parse(VoiceEdit.Payload("Seleccionado: \"hola\"","Resume")))
+{
+    Require(voice.RootElement.GetProperty("selected_text").GetString()=="Seleccionado: \"hola\"","voice edit source isolated");
+    Require(voice.RootElement.GetProperty("spoken_instruction").GetString()=="Resume","voice instruction isolated");
+}
+bool invalidSelection=false;
+try { _=VoiceEdit.Payload(new string('x',12001),"resume"); } catch(InvalidOperationException) { invalidSelection=true; }
+Require(invalidSelection,"voice edit rejects oversized selection");
+bool invalidDirective=false;
+try { _=VoiceEdit.Payload("hola"," "); } catch(InvalidOperationException) { invalidDirective=true; }
+Require(invalidDirective,"voice edit rejects empty directive");
+Require(System.Text.Encoding.UTF8.GetByteCount(VoiceEdit.Payload(new string('汉',4000),"resume"))<=24000,"voice edit CJK encoding budget");
+string? replacement=InsertionTarget.Replacing("hello world! hello",0,"hello world","hello");
+Require(replacement=="hello! hello" && InsertionTarget.ConfirmsReplacement(replacement!,"hello! hello"),"verify shortened replacement even when occurrence count unchanged");
+Require(!InsertionTarget.ConfirmsReplacement(replacement!,"hello world! hello"),"reject unchanged field");
+Require(InsertionTarget.Replacing("hello world! hello",0,"wrong","hi") is null,"reject mismatched selection");
+var boundaryModel=new LocalTextModel((request,token)=>Task.FromResult((200,request.RequestUri!.AbsolutePath switch {
+    "/api/status"=>"{\"cloud\":{\"disabled\":true}}",
+    "/api/tags"=>"{\"models\":[{\"name\":\"test\",\"size\":1}]}",
+    "/api/chat"=>"{\"message\":{\"role\":\"assistant\",\"content\":\"Hola mundo\\n\"},\"done\":true}",
+    _=>throw new InvalidOperationException()
+})));
+Require(await boundaryModel.TransformAsync("Hola mundo\n",VoiceEdit.Instruction,"test",preserveWhitespace:true)=="Hola mundo\n","voice edit preserves boundary newline");
+Require(await boundaryModel.TransformAsync("Hola mundo\n","polish","test")=="Hola mundo","polishing still trims");
+
 Require(AppWritingContext.StyleFor("WhatsApp.EXE",null)==WritingStyle.PersonalChat,"personal chat app category");
 Require(AppWritingContext.StyleFor("ms-teams",null)==WritingStyle.WorkChat,"work chat app category");
 Require(AppWritingContext.StyleFor("Outlook",null)==WritingStyle.Email,"email app category");

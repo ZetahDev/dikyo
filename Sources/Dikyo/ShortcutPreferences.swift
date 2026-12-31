@@ -30,7 +30,13 @@ final class ShortcutPreferences: ObservableObject {
         if let data = defaults.data(forKey: "shortcutBindings.v1"),
            let saved = try? JSONDecoder().decode([ShortcutBinding].self, from: data),
            ShortcutBinding.validate(saved) == nil {
-            bindings = saved
+            var migrated = saved
+            if !saved.contains(where: { $0.mode == .edit }),
+               let edit = ShortcutBinding.defaults().first(where: { $0.mode == .edit }),
+               !saved.contains(where: { $0.combination == edit.combination }) {
+                migrated.append(edit)
+            }
+            bindings = migrated
         } else { bindings = ShortcutBinding.defaults() }
     }
 

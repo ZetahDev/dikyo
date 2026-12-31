@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -18,17 +19,17 @@ internal sealed class HotKey : IDisposable
     private const int EscapeId = 0x444A;
     private readonly IntPtr hwnd;
     private readonly HwndSource source;
-    private readonly Action<ShortcutAction> callback;
+    private readonly Action<ShortcutAction,bool> callback;
     private readonly Func<ShortcutBehavior> behavior;
     private readonly Func<bool> canBegin;
     private readonly Action cancel, suspend;
-    private readonly ShortcutGesture gesture = new();
+    private readonly ShortcutGesture gesture = new(), editGesture = new();
     private readonly DispatcherTimer releaseTimer;
-    private bool registered, escapeRegistered, sessionRegistered;
-    private int id = 0x444B;
-    private uint keyCode;
+    private bool registered, editRegistered, escapeRegistered, sessionRegistered;
+    private int nextId=0x444B, id, editId;
+    private uint keyCode, editKeyCode;
 
-    public HotKey(Window window, Action<ShortcutAction> callback, Func<ShortcutBehavior> behavior,
+    public HotKey(Window window, Action<ShortcutAction,bool> callback, Func<ShortcutBehavior> behavior,
                   Func<bool> canBegin, Action cancel, Action suspend)
     {
         hwnd = new WindowInteropHelper(window).EnsureHandle();
@@ -45,82 +46,101 @@ internal sealed class HotKey : IDisposable
         sessionRegistered = WTSRegisterSessionNotification(hwnd, 0);
     }
 
-    public bool Register(uint modifiers, uint code)
+    // Unique IDs protect against queued messages from an earlier binding.
+    private int NextId()
+    {
+        do { nextId=nextId==0xBFFF?0x444B:nextId+1; }
+        while(nextId==id||nextId==editId||nextId==EscapeId);
+        return nextId;
+    }
+    public bool Register(uint modifiers,uint code)
     {
         Unregister();
-        // A delayed WM_HOTKEY from the previous binding must not activate a rebind.
-        id = id == 0xBFFF ? 0x444B : id + 1;
-        keyCode = code;
-        registered = RegisterHotKey(hwnd, id, modifiers | 0x4000, code);
-        if (registered && IsPrimaryDown())
-        {
-            gesture.SuppressPress();
-            releaseTimer.Start();
-        }
+        id=NextId(); keyCode=code;
+        registered=RegisterHotKey(hwnd,id,modifiers|0x4000,code);
+        if(registered&&IsPrimaryDown(code)) { gesture.SuppressPress(); releaseTimer.Start(); }
         return registered;
     }
     public void Unregister()
     {
-        if (registered) UnregisterHotKey(hwnd, id);
-        registered = false;
-        releaseTimer.Stop();
-        Dispatch(gesture.Reset());
+        if(registered) UnregisterHotKey(hwnd,id);
+        registered=false;
+        Dispatch(gesture.Reset(),false);
+        StopTimerIfIdle();
+    }
+    public bool RegisterEdit(uint modifiers,uint code)
+    {
+        UnregisterEdit();
+        editId=NextId(); editKeyCode=code;
+        editRegistered=RegisterHotKey(hwnd,editId,modifiers|0x4000,code);
+        if(editRegistered&&IsPrimaryDown(code)) { editGesture.SuppressPress(); releaseTimer.Start(); }
+        return editRegistered;
+    }
+    public void UnregisterEdit()
+    {
+        if(editRegistered) UnregisterHotKey(hwnd,editId);
+        editRegistered=false;
+        Dispatch(editGesture.Reset(),true);
+        StopTimerIfIdle();
     }
     public bool SetEscapeEnabled(bool enabled)
     {
-        if (enabled == escapeRegistered) return true;
-        if (enabled) return escapeRegistered = RegisterHotKey(hwnd, EscapeId, 0x4000, 0x1B);
-        if (!UnregisterHotKey(hwnd, EscapeId)) return false;
-        escapeRegistered = false;
+        if(enabled==escapeRegistered) return true;
+        if(enabled) return escapeRegistered=RegisterHotKey(hwnd,EscapeId,0x4000,0x1B);
+        if(!UnregisterHotKey(hwnd,EscapeId)) return false;
+        escapeRegistered=false;
         return true;
     }
-    public void SessionEnded() => gesture.SessionEnded();
-    public void CancelHold() => Dispatch(gesture.CancelHold());
+    public void SessionEnded() { gesture.SessionEnded(); editGesture.SessionEnded(); }
+    public void CancelHold() { Dispatch(gesture.CancelHold(),false); Dispatch(editGesture.CancelHold(),true); }
 
-    // RegisterHotKey sends WM_HOTKEY on key-down only. The high bit of
-    // GetAsyncKeyState checks the configured primary key, only during its press.
-    // We neither install a keyboard hook nor observe unrelated key events.
-    private bool IsPrimaryDown() => (GetAsyncKeyState((int)keyCode) & 0x8000) != 0;
-    private void Dispatch(ShortcutAction action) { if (action != ShortcutAction.None) callback(action); }
+    private static bool IsPrimaryDown(uint code)=>(GetAsyncKeyState((int)code)&0x8000)!=0;
+    private void Dispatch(ShortcutAction action,bool edit) { if(action!=ShortcutAction.None) callback(action,edit); }
+    private void StopTimerIfIdle() { if(!gesture.Pressed&&!editGesture.Pressed) releaseTimer.Stop(); }
     private void PollRelease()
     {
-        Dispatch(gesture.Release(IsPrimaryDown()));
-        if (!gesture.Pressed) releaseTimer.Stop();
+        if(gesture.Pressed) Dispatch(gesture.Release(IsPrimaryDown(keyCode)),false);
+        if(editGesture.Pressed) Dispatch(editGesture.Release(IsPrimaryDown(editKeyCode)),true);
+        StopTimerIfIdle();
     }
-    private IntPtr WndProc(IntPtr _, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private IntPtr WndProc(IntPtr _,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
     {
-        if (message == Message && registered && wParam.ToInt32() == id)
+        if(message==Message && registered && wParam.ToInt32()==id)
         {
-            handled = true;
-            Dispatch(gesture.Press(behavior(), canBegin(), IsPrimaryDown()));
-            if (gesture.Pressed) releaseTimer.Start();
+            handled=true;
+            Dispatch(gesture.Press(behavior(),canBegin(),IsPrimaryDown(keyCode)),false);
+            if(gesture.Pressed) releaseTimer.Start();
         }
-        else if (message == Message && wParam.ToInt32() == EscapeId && escapeRegistered)
+        else if(message==Message && editRegistered && wParam.ToInt32()==editId)
         {
-            handled = true; cancel();
+            handled=true;
+            Dispatch(editGesture.Press(behavior(),canBegin(),IsPrimaryDown(editKeyCode)),true);
+            if(editGesture.Pressed) releaseTimer.Start();
         }
-        // WM_POWERBROADCAST/PBT_APMSUSPEND and WM_WTSSESSION_CHANGE
-        // lock or desktop disconnect: do not transcribe a suspended capture.
-        else if ((message == 0x0218 && wParam.ToInt32() == 4) ||
-                 (message == 0x02B1 && (wParam.ToInt32() is 2 or 4 or 7)))
+        else if(message==Message && wParam.ToInt32()==EscapeId && escapeRegistered)
         {
-            CancelHold();
-            suspend();
+            handled=true; cancel();
+        }
+        else if((message==0x0218 && wParam.ToInt32()==4) ||
+                (message==0x02B1 && (wParam.ToInt32() is 2 or 4 or 7)))
+        {
+            CancelHold(); suspend();
         }
         return IntPtr.Zero;
     }
     public void Dispose()
     {
         SetEscapeEnabled(false);
-        Unregister();
-        if (sessionRegistered) WTSUnRegisterSessionNotification(hwnd);
-        sessionRegistered = false;
+        UnregisterEdit(); Unregister();
+        releaseTimer.Stop();
+        if(sessionRegistered) WTSUnRegisterSessionNotification(hwnd);
+        sessionRegistered=false;
         source.RemoveHook(WndProc);
     }
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifier, uint key);
-    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+    [DllImport("user32.dll",SetLastError=true)] private static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifier,uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
-    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, uint flags);
+    [DllImport("wtsapi32.dll",SetLastError=true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd,uint flags);
     [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
 }
 
@@ -201,7 +221,67 @@ internal sealed class InsertionTarget
         return null;
     }
 
-    public async Task<PasteResult> PasteAsync(string text, bool learn, CancellationToken cancellation)
+    internal sealed record Selection(string Text, TextPatternRange Range);
+    internal Selection? SelectedText()
+    {
+        var current=Current();
+        if(current is null) return null;
+        try
+        {
+            if(!current.TryGetCurrentPattern(TextPattern.Pattern,out var pattern)||pattern is not TextPattern text) return null;
+            var ranges=text.GetSelection();
+            if(ranges.Length!=1) return null;
+            var selected=ranges[0].GetText(12001);
+            if(string.IsNullOrWhiteSpace(selected)||Encoding.UTF8.GetByteCount(selected)>12_000 ||
+               ranges[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute) is not bool readOnly || readOnly) return null;
+            return new(selected,ranges[0].Clone());
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
+    }
+    internal bool MatchesSelection(Selection selection)
+    {
+        var observed=SelectedText();
+        try { return observed is not null && observed.Text==selection.Text && observed.Range.Compare(selection.Range); }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return false; }
+    }
+
+    private static string? TextPatternSnapshot(AutomationElement item)
+    {
+        try
+        {
+            if(item.TryGetCurrentPattern(TextPattern.Pattern,out var pattern) && pattern is TextPattern text)
+            {
+                string value=text.DocumentRange.GetText(50001);
+                return value.Length<=50000?value:null;
+            }
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+        return null;
+    }
+    private static string? ExpectedReplacement(AutomationElement item,Selection selection,string replacement)
+    {
+        try
+        {
+            if(!item.TryGetCurrentPattern(TextPattern.Pattern,out var pattern)||pattern is not TextPattern text) return null;
+            var document=text.DocumentRange;
+            var prefix=document.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection.Range,TextPatternRangeEndpoint.Start);
+            return Replacing(document.GetText(50001),prefix.GetText(50001).Length,selection.Text,replacement);
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
+    }
+
+    internal static string? Replacing(string before,int start,string selection,string replacement)
+    {
+        if(before.Length>50000 || start<0 || start>before.Length-selection.Length ||
+           !before.AsSpan(start,selection.Length).SequenceEqual(selection.AsSpan())) return null;
+        return before.Remove(start,selection.Length).Insert(start,replacement);
+    }
+
+    internal static bool ConfirmsReplacement(string expected,string? actual) =>
+        actual is not null && string.Equals(expected.Normalize(),actual.Normalize(),StringComparison.Ordinal);
+
+    public async Task<PasteResult> PasteAsync(string text, bool learn, CancellationToken cancellation, Selection? requiredSelection=null)
     {
         var current = Current();
         if (current is null) return new(PasteOutcome.FocusChanged);
@@ -209,13 +289,20 @@ internal sealed class InsertionTarget
         if (ModifiersHeld()) return new(PasteOutcome.Denied);
         current = Current();
         if (current is null) return new(PasteOutcome.FocusChanged);
-        string? before = Snapshot(current);
+        string? before = requiredSelection is null?Snapshot(current):TextPatternSnapshot(current);
+        string? expected=null;
+        if(requiredSelection is not null)
+        {
+            if(!MatchesSelection(requiredSelection)) return new(PasteOutcome.FocusChanged);
+            expected=ExpectedReplacement(current,requiredSelection,text);
+            if(expected is null) return new(PasteOutcome.Denied);
+        }
         // Do not touch the clipboard, even temporarily. Control characters can
         // trigger an app action, so leave multiline text for explicit Copy.
         if (text.Length > 4000 || text.Any(char.IsControl) || before is null)
             return new(PasteOutcome.Denied);
         cancellation.ThrowIfCancellationRequested();
-        if (Current() is null) return new(PasteOutcome.FocusChanged);
+        if (Current() is null || (requiredSelection is not null && !MatchesSelection(requiredSelection))) return new(PasteOutcome.FocusChanged);
         var keys = text.SelectMany(c => new[] { UnicodeKey(c,false), UnicodeKey(c,true) }).ToArray();
         if (SendInput((uint)keys.Length,keys,Marshal.SizeOf<INPUT>()) != keys.Length)
             return new(PasteOutcome.Unverified);
@@ -224,8 +311,8 @@ internal sealed class InsertionTarget
             await Task.Delay(100,cancellation);
             current = Current();
             if (current is null) break;
-            string? after = Snapshot(current);
-            if (Confirm(before, after, text))
+            string? after = requiredSelection is null?Snapshot(current):TextPatternSnapshot(current);
+            if (expected is not null?ConfirmsReplacement(expected,after):Confirm(before,after,text))
             {
                 CorrectionScope? scope = learn && before != null && !before.Contains(text,StringComparison.Ordinal) && after != null
                     ? CorrectionScope.Make(after,text) : null;

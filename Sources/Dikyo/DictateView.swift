@@ -68,6 +68,7 @@ struct DictateView: View {
             VStack(spacing: 6) {
                 shortcutRow("Dictar", mode: .dictate)
                 shortcutRow("Traducir", mode: .translate)
+                shortcutRow("Editar selección", mode: .edit)
             }
 
             Divider()

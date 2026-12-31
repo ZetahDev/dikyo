@@ -61,6 +61,8 @@ En Configuración, selecciona la entrada predeterminada del sistema o un micróf
 
 El pulido opcional ofrece texto sin cambios, limpieza ligera o un modelo descargado en Ollama con nube desactivada. No instala modelos. Si falla, conserva el original; revisa los resultados antes de enviarlos.
 
+Edición por voz: selecciona texto en un editor compatible con UI Automation, pulsa Ctrl + Alt + E, dicta la instrucción y pulsa de nuevo. Revisa la propuesta del modelo local y confirma el reemplazo o copia. Si cambia la selección, se evita escribir; el resultado sigue disponible para copiar.
+
 En Configuración → Pulido del dictado → Modelo local (Ollama) puedes activar el estilo por aplicación y guardar asignaciones. Usa el nombre de proceso, como `outlook.exe` o `code.exe`, sin rutas. Apps desconocidas y navegadores usan General. Solo se obtiene el nombre de proceso al iniciar un dictado con esta función activada; no se envía al modelo ni se consultan títulos de ventana.
 
 Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.

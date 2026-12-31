@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     private readonly Forms.NotifyIcon tray;
     private HotKey? hotkey;
     private InsertionTarget? target;
+    private InsertionTarget.Selection? activeEditSelection;
+    private (InsertionTarget Target,InsertionTarget.Selection Selection,string Result)? editPreview;
+    private bool capturingEdit;
     private CancellationTokenSource? work;
     private Guid captureId;
     private CancellationTokenSource? observation;
@@ -88,7 +91,7 @@ public partial class MainWindow : Window
         UpdateAppStyles();
         UpdateVocabulary(); UpdateHotkeyLabel();
         audio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>CaptureInterrupted(id,error)));
-        overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
+        overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept; overlay.ReplaceRequested+=ApplyEdit;
         tray=new Forms.NotifyIcon { Text="Dikyo", Icon=new System.Drawing.Icon(Application.GetResourceStream(new Uri("pack://application:,,,/Assets/Dikyo.ico")).Stream), Visible=true };
         tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowSettings);
         var menu=new Forms.ContextMenuStrip();
@@ -98,9 +101,10 @@ public partial class MainWindow : Window
         tray.ContextMenuStrip=menu;
         SourceInitialized+=(_,_)=>{
             hotkey=new HotKey(this,ShortcutActivated,()=>settings.HoldToRecord?ShortcutBehavior.Hold:ShortcutBehavior.Toggle,
-                ()=>!recording&&!busy&&!closing&&!capturing,()=>{if(recording) Cancel();},
-                ()=>{if(recording||busy) Cancel();});
+                ()=>!recording&&!busy&&!closing&&!capturing&&!recoveringVolume&&previewState==MicrophonePreviewState.Idle,()=>{if(recording) Cancel();},
+                ()=>{if(recording||busy||editPreview is not null) Cancel();});
             if(!hotkey.Register(settings.HotKeyModifiers,settings.HotKeyCode)) StatusText.Text="Atajo ocupado. Cambia la combinación en Configuración.";
+            if(!hotkey.RegisterEdit(settings.EditHotKeyModifiers,settings.EditHotKeyCode)) StatusText.Text="Atajo de edición ocupado. Cámbialo en Configuración.";
         };
         Deactivated+=(_,_)=>{ CancelHotkeyCapture(); _=StopMicrophonePreview("Prueba finalizada."); };
         ready=true; UpdateMicrophoneControls();
@@ -156,13 +160,13 @@ public partial class MainWindow : Window
         output.Dispose(); previewAudio.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
         Close(); Application.Current.Shutdown();
     }
-    private void ShortcutActivated(ShortcutAction action)
+    private void ShortcutActivated(ShortcutAction action,bool editMode)
     {
         switch(action)
         {
-            case ShortcutAction.Toggle: Toggle(); break;
+            case ShortcutAction.Toggle: ToggleMode(editMode); break;
             case ShortcutAction.Begin:
-                if(!recording&&!busy&&!capturing&&!closing&&!recoveringVolume&&previewState==MicrophonePreviewState.Idle) Toggle();
+                if(!recording&&!busy&&!capturing&&!closing&&!recoveringVolume&&previewState==MicrophonePreviewState.Idle) ToggleMode(editMode);
                 else hotkey?.SessionEnded();
                 break;
             case ShortcutAction.End:
@@ -174,7 +178,8 @@ public partial class MainWindow : Window
         }
     }
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
-    private async void Toggle()
+    private void Toggle()=>ToggleMode(false);
+    private async void ToggleMode(bool editMode)
     {
         if(closing||busy||capturing||recoveringVolume) return;
         if(previewState!=MicrophonePreviewState.Idle)
@@ -184,13 +189,22 @@ public partial class MainWindow : Window
         }
         if(!recording)
         {
-            observation?.Cancel(); pending=null; last="";
+            observation?.Cancel(); pending=null; last=""; editPreview=null; activeEditSelection=null;
             target=InsertionTarget.Capture();
             activePolishMode=settings.PolishMode; activePolishModel=settings.PolishModel;
-            activeWritingStyle=AppWritingContext.Capture(settings.AppWritingStyles && activePolishMode=="localModel",
+            if(editMode)
+            {
+                activeEditSelection=target?.SelectedText();
+                if(activeEditSelection is null || string.IsNullOrEmpty(activePolishModel))
+                {
+                    string message=string.IsNullOrEmpty(activePolishModel)?"Selecciona un modelo local en Configuración.":"Selecciona texto editable antes de usar el atajo.";
+                    StatusText.Text=message; overlay.Render(message); activeEditSelection=null; historyTicket=null; hotkey?.SessionEnded(); return;
+                }
+            }
+            activeWritingStyle=AppWritingContext.Capture(!editMode && settings.AppWritingStyles && activePolishMode=="localModel",
                 settings.AppStyleOverrides,AppWritingContext.ForegroundIdentity);
 
-            historyTicket=history.Enabled?history.Begin(target?.PermitsHistory()==true):null;
+            historyTicket=!editMode && history.Enabled?history.Begin(target?.PermitsHistory()==true):null;
             try
             {
                 RefreshMicrophones();
@@ -200,7 +214,8 @@ public partial class MainWindow : Window
                 bool escapeAvailable=hotkey?.SetEscapeEnabled(true)==true;
                 if(settings.Sound) SystemSounds.Asterisk.Play();
                 StatusText.Text="Grabando…"; DictateButton.Content="Detener";
-                overlay.Render(escapeAvailable?"Escuchando… · Esc para cancelar":"Escuchando…",stop:true);
+                string listening=activeEditSelection is not null?"Indica cómo editar el texto…":"Escuchando…";
+                overlay.Render(escapeAvailable?listening+" · Esc para cancelar":listening,stop:true);
                 _=LimitRecordingAsync(work.Token);
             }
             catch(Exception ex)
@@ -215,6 +230,7 @@ public partial class MainWindow : Window
         if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
         recording=false; busy=true; hotkey?.SessionEnded(); UpdateMicrophoneControls(); hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
+        var selection=activeEditSelection; activeEditSelection=null;
         var ticket=historyTicket; historyTicket=null;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
@@ -228,6 +244,22 @@ public partial class MainWindow : Window
             string recognized=await Task.Run(()=>recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary)));
             string result=VocabularyRules.Apply(vocabulary,recognized);
             token.ThrowIfCancellationRequested();
+            if(selection is not null && target is not null)
+            {
+                StatusText.Text="Editando con el modelo local…"; overlay.Render(StatusText.Text);
+                try
+                {
+                    string updated=await textModel.TransformAsync(VoiceEdit.Payload(selection.Text,result),VoiceEdit.Instruction,activePolishModel,token,preserveWhitespace:true);
+                    token.ThrowIfCancellationRequested();
+                    if(updated==selection.Text) { StatusText.Text="El modelo no propuso cambios."; overlay.Render(StatusText.Text); return; }
+                    last=updated; editPreview=(target,selection,updated);
+                    StatusText.Text="Revisa el resultado antes de reemplazar.";
+                    overlay.Render(StatusText.Text,updated,copy:true,replace:true);
+                }
+                catch(Exception) when(!token.IsCancellationRequested)
+                { StatusText.Text="No se pudo editar con el modelo local. La selección sigue intacta."; overlay.Render(StatusText.Text); }
+                return;
+            }
             bool polishFallback=false;
             if(!string.IsNullOrWhiteSpace(result))
             {
@@ -289,6 +321,8 @@ public partial class MainWindow : Window
     private async void Cancel()
     {
         observation?.Cancel(); pending=null; work?.Cancel(); historyTicket=null;
+        if(editPreview is not null) last="";
+        editPreview=null; activeEditSelection=null;
         if(recording)
         {
             recording=false; busy=true; hotkey?.SessionEnded(); hotkey?.SetEscapeEnabled(false);
@@ -306,7 +340,7 @@ public partial class MainWindow : Window
         work?.Cancel();
         hotkey?.SetEscapeEnabled(false);
         output.End();
-        target=null; last="";
+        target=null; last=""; activeEditSelection=null;
         DictateButton.Content="Dictar";
         var message="El micrófono se desconectó o dejó de responder. Intenta dictar de nuevo.";
         if(error is not null) message+=" "+error.Message;
@@ -434,10 +468,34 @@ public partial class MainWindow : Window
         else MicrophoneLevel.Value=previewAudio.MeterLevel;
     }
 
+    private async void ApplyEdit()
+    {
+        if(recording||busy||editPreview is not { } edit) return;
+        editPreview=null;
+        if(!edit.Target.MatchesSelection(edit.Selection))
+        {
+            StatusText.Text="La selección cambió. Puedes copiar el resultado.";
+            overlay.Render(StatusText.Text,last,copy:true);
+            return;
+        }
+        busy=true; work=new CancellationTokenSource();
+        var token=work.Token;
+        overlay.Render("Reemplazando selección…");
+        try
+        {
+            var outcome=await edit.Target.PasteAsync(edit.Result,false,token,edit.Selection);
+            if(outcome.Outcome==PasteOutcome.Inserted) { StatusText.Text="Selección reemplazada."; overlay.Hide(); }
+            else { StatusText.Text="No se pudo confirmar el reemplazo. Revisa el campo o copia el resultado."; overlay.Render(StatusText.Text,last,copy:true); }
+        }
+        catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
+        catch(Exception) { StatusText.Text="No se pudo completar la edición."; overlay.Render(StatusText.Text,last,copy:true); }
+        finally { busy=false; work?.Dispose(); work=null; }
+    }
+
     private void Copy()
     {
         if(last.Length==0)return;
-        try { Clipboard.SetText(last); overlay.Render("Copiado.",last,copy:true); }
+        try { Clipboard.SetText(last); editPreview=null; overlay.Render("Copiado.",last,copy:true); }
         catch(System.Runtime.InteropServices.ExternalException) { overlay.Render("Portapapeles ocupado. Intenta de nuevo.",last,copy:true); }
     }
     private async Task ObserveAsync(InsertionTarget field,CorrectionScope scope,int seconds)
@@ -607,25 +665,39 @@ public partial class MainWindow : Window
         finally { updatingModels=false; FindPolishModelsButton.IsEnabled=true; }
     }
     private void Save() { try { settings.Save(); } catch(Exception ex) { StatusText.Text="No se pudo guardar: "+ex.Message; } }
+    private static string HotkeyLabel(uint modifiers,uint code)
+    {
+        string mods=(modifiers&2)!=0?"Ctrl + ":"";
+        if((modifiers&1)!=0)mods+="Alt + ";
+        if((modifiers&4)!=0)mods+="Shift + ";
+        if((modifiers&8)!=0)mods+="Win + ";
+        return mods+KeyInterop.KeyFromVirtualKey((int)code);
+    }
     private void UpdateHotkeyLabel()
     {
-        string mods=(settings.HotKeyModifiers&2)!=0?"Ctrl + ":"";
-        if((settings.HotKeyModifiers&1)!=0)mods+="Alt + ";
-        if((settings.HotKeyModifiers&4)!=0)mods+="Shift + ";
-        if((settings.HotKeyModifiers&8)!=0)mods+="Win + ";
-        HotkeyBox.Text=mods+KeyInterop.KeyFromVirtualKey((int)settings.HotKeyCode);
+        HotkeyBox.Text=HotkeyLabel(settings.HotKeyModifiers,settings.HotKeyCode);
+        EditHotkeyBox.Text=HotkeyLabel(settings.EditHotKeyModifiers,settings.EditHotKeyCode);
     }
-    private void ChangeHotkey(object sender,RoutedEventArgs e)
+    private void ChangeHotkey(object sender,RoutedEventArgs e)=>BeginHotkeyCapture(false);
+    private void ChangeEditHotkey(object sender,RoutedEventArgs e)=>BeginHotkeyCapture(true);
+    private void BeginHotkeyCapture(bool edit)
     {
         if(recording||busy)return;
-        capturing=true; hotkey?.Unregister(); HotkeyBox.Focus(); HotkeyBox.Text="Pulsa una nueva combinación…";
+        CancelHotkeyCapture();
+        var box=edit?EditHotkeyBox:HotkeyBox;
+        box.Focus();
+        capturing=true; capturingEdit=edit;
+        if(edit) hotkey?.UnregisterEdit(); else hotkey?.Unregister();
+        box.Text="Pulsa una nueva combinación…";
     }
     private void CancelHotkeyCapture()
     {
         if(!capturing)return;
         capturing=false;
-        if(hotkey?.Register(settings.HotKeyModifiers,settings.HotKeyCode)!=true)
-            StatusText.Text="El atajo anterior está ocupado. Elige una nueva combinación.";
+        bool restored=capturingEdit
+            ? hotkey?.RegisterEdit(settings.EditHotKeyModifiers,settings.EditHotKeyCode)==true
+            : hotkey?.Register(settings.HotKeyModifiers,settings.HotKeyCode)==true;
+        if(!restored) StatusText.Text="El atajo anterior está ocupado. Elige una nueva combinación.";
         UpdateHotkeyLabel();
     }
     private void HotkeyLostFocus(object sender,KeyboardFocusChangedEventArgs e)=>CancelHotkeyCapture();
@@ -638,9 +710,13 @@ public partial class MainWindow : Window
         if(key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
         var modifier=Keyboard.Modifiers;
         uint flags=(modifier.HasFlag(ModifierKeys.Alt)?1u:0)|(modifier.HasFlag(ModifierKeys.Control)?2u:0)|(modifier.HasFlag(ModifierKeys.Shift)?4u:0)|(modifier.HasFlag(ModifierKeys.Windows)?8u:0);
-        if((flags&11)==0) { HotkeyBox.Text="Usa Ctrl, Alt o Win con otra tecla."; return; }
+        var box=capturingEdit?EditHotkeyBox:HotkeyBox;
+        if((flags&11)==0) { box.Text="Usa Ctrl, Alt o Win con otra tecla."; return; }
         uint code=(uint)KeyInterop.VirtualKeyFromKey(key);
-        if(code==0 || hotkey?.Register(flags,code)!=true) { HotkeyBox.Text="Atajo ocupado. Elige otro o pulsa Esc."; return; }
-        settings.HotKeyModifiers=flags; settings.HotKeyCode=code; capturing=false; UpdateHotkeyLabel(); Save();
+        bool success=code!=0&&(capturingEdit?hotkey?.RegisterEdit(flags,code)==true:hotkey?.Register(flags,code)==true);
+        if(!success) { box.Text="Atajo ocupado. Elige otro o pulsa Esc."; return; }
+        if(capturingEdit) { settings.EditHotKeyModifiers=flags; settings.EditHotKeyCode=code; }
+        else { settings.HotKeyModifiers=flags; settings.HotKeyCode=code; }
+        capturing=false; UpdateHotkeyLabel(); Save();
     }
 }

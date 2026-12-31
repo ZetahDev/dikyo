@@ -62,7 +62,7 @@ internal sealed class LocalTextModel
             .Select(m=>m.GetProperty("name").GetString()!).Distinct(StringComparer.Ordinal).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
     }
 
-    public async Task<string> TransformAsync(string text,string instruction,string model,CancellationToken token=default)
+    public async Task<string> TransformAsync(string text,string instruction,string model,CancellationToken token=default,bool preserveWhitespace=false)
     {
         if(string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text)>24_000 || Encoding.UTF8.GetByteCount(instruction)>4_000)
             throw new InvalidOperationException("Texto demasiado largo.");
@@ -75,7 +75,8 @@ internal sealed class LocalTextModel
         },token);
         var root=response.RootElement;
         var message=root.GetProperty("message");
-        string result=message.GetProperty("content").GetString()?.Trim()??"";
+        string raw=message.GetProperty("content").GetString()??"";
+        string result=preserveWhitespace?raw:raw.Trim();
         if(root.GetProperty("done").ValueKind!=JsonValueKind.True ||
            (root.TryGetProperty("done_reason",out var reason) && reason.GetString()=="length") ||
            message.GetProperty("role").GetString()!="assistant" ||

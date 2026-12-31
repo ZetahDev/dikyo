@@ -125,7 +125,7 @@ struct LocalTextModel {
 
     /// Used by future voice edit / per-app style features: text is always passed separately
     /// from the task instruction, never as a system instruction.
-    func transform(_ text: String, instruction: String, model: String) async throws -> String {
+    func transform(_ text: String, instruction: String, model: String, preserveWhitespace: Bool = false) async throws -> String {
         guard !text.isEmpty, text.utf8.count <= 24_000, instruction.utf8.count <= 4_000 else {
             throw LocalTextError.tooLarge
         }
@@ -136,10 +136,11 @@ struct LocalTextModel {
             .init(role: "user", content: text)
         ]))
         let response = try JSONDecoder().decode(Response.self, from: await exchange("api/chat", body: body))
-        let result = response.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = response.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = preserveWhitespace ? response.message.content : trimmed
         guard response.done, response.done_reason != "length", response.message.role == "assistant",
               (response.remote_model ?? "").isEmpty, (response.remote_host ?? "").isEmpty,
-              !result.isEmpty, result.utf8.count <= 48_000 else { throw LocalTextError.invalidResponse }
+              !trimmed.isEmpty, result.utf8.count <= 48_000 else { throw LocalTextError.invalidResponse }
         return result
     }
 
