@@ -19,6 +19,7 @@ public sealed class UserSettings
     public int DuckPercent { get; set; } = 15;
     public bool LearnCorrections { get; set; }
     public int ObservationSeconds { get; set; } = 30;
+    public bool HoldToRecord { get; set; }
     public uint HotKeyModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
     public uint HotKeyCode { get; set; } = 0x20; // Space
     public List<VocabularyEntry> Vocabulary { get; set; } = [];

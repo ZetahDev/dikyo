@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         DuckPercentBox.ItemsSource=new[]{5,15,30,50};
         DuckPercentBox.SelectedItem=new[]{5,15,30,50}.Contains(settings.DuckPercent)?settings.DuckPercent:15;
         DuckPercentBox.IsEnabled=settings.DuckAudio;
+        ActivationBox.SelectedIndex=settings.HoldToRecord?1:0;
         UpdateVocabulary(); UpdateHotkeyLabel();
         audio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>CaptureInterrupted(id,error)));
         overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
@@ -57,7 +58,9 @@ public partial class MainWindow : Window
         menu.Items.Add("Salir",null,(_,_)=>Dispatcher.Invoke(Quit));
         tray.ContextMenuStrip=menu;
         SourceInitialized+=(_,_)=>{
-            hotkey=new HotKey(this,Toggle,()=>{if(recording) Cancel();});
+            hotkey=new HotKey(this,ShortcutActivated,()=>settings.HoldToRecord?ShortcutBehavior.Hold:ShortcutBehavior.Toggle,
+                ()=>!recording&&!busy&&!closing&&!capturing,()=>{if(recording) Cancel();},
+                ()=>{if(recording||busy) Cancel();});
             if(!hotkey.Register(settings.HotKeyModifiers,settings.HotKeyCode)) StatusText.Text="Atajo ocupado. Cambia la combinación en Configuración.";
         };
         Deactivated+=(_,_)=>CancelHotkeyCapture();
@@ -84,6 +87,23 @@ public partial class MainWindow : Window
         output.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
         Close(); Application.Current.Shutdown();
     }
+    private void ShortcutActivated(ShortcutAction action)
+    {
+        switch(action)
+        {
+            case ShortcutAction.Toggle: Toggle(); break;
+            case ShortcutAction.Begin:
+                if(!recording&&!busy&&!capturing&&!closing) Toggle();
+                else hotkey?.SessionEnded();
+                break;
+            case ShortcutAction.End:
+                if(recording) Toggle();
+                break;
+            case ShortcutAction.Cancel:
+                if(recording) Cancel();
+                break;
+        }
+    }
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
     private async void Toggle()
     {
@@ -104,11 +124,17 @@ public partial class MainWindow : Window
                 overlay.Render(escapeAvailable?"Escuchando… · Esc para cancelar":"Escuchando…",stop:true);
                 _=LimitRecordingAsync(work.Token);
             }
-            catch(Exception ex) { output.End(); hotkey?.SetEscapeEnabled(false); StatusText.Text=ex.Message; overlay.Render(ex.Message); }
+            catch(Exception ex)
+            {
+                hotkey?.SessionEnded();
+                if(recording) Cancel();
+                else { output.End(); hotkey?.SetEscapeEnabled(false); }
+                StatusText.Text=ex.Message; overlay.Render(ex.Message);
+            }
             return;
         }
         if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
-        recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
+        recording=false; busy=true; hotkey?.SessionEnded(); hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
@@ -165,7 +191,7 @@ public partial class MainWindow : Window
         observation?.Cancel(); pending=null; work?.Cancel();
         if(recording)
         {
-            recording=false; busy=true; hotkey?.SetEscapeEnabled(false);
+            recording=false; busy=true; hotkey?.SessionEnded(); hotkey?.SetEscapeEnabled(false);
             try { await audio.StopAsync(); } catch(Exception) { }
             finally { output.End(); busy=false; work?.Dispose(); work=null; }
             if(settings.Sound) SystemSounds.Beep.Play();
@@ -176,7 +202,7 @@ public partial class MainWindow : Window
     {
         // Ignore late events from earlier recordings or an intentional stop/cancel.
         if(!recording || captureId!=id) return;
-        recording=false; busy=true; captureId=Guid.Empty;
+        recording=false; busy=true; captureId=Guid.Empty; hotkey?.SessionEnded();
         work?.Cancel();
         hotkey?.SetEscapeEnabled(false);
         output.End();
@@ -246,6 +272,12 @@ public partial class MainWindow : Window
     private void SettingsChanged(object sender,RoutedEventArgs e)
     {
         if(!ready)return;
+        bool hold=ActivationBox.SelectedIndex==1;
+        if(settings.HoldToRecord!=hold)
+        {
+            hotkey?.CancelHold();
+            settings.HoldToRecord=hold;
+        }
         settings.Language=LanguageBox.SelectedValue as string??"es";
         if(MicrophoneBox.SelectedValue is string mic && int.TryParse(mic,out int id)) settings.Microphone=id;
         settings.AutoInsert=AutoInsertBox.IsChecked==true; settings.Sound=SoundBox.IsChecked==true;
