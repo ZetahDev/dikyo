@@ -1,3 +1,5 @@
+using System.IO;
+
 using Dikyo.Windows;
 using NAudio.Wave;
 static void Require(bool result,string name)
