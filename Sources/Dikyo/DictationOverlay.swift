@@ -76,6 +76,7 @@ private struct OverlayContent: View {
             case .recording:
                 HStack(spacing: 12) {
                     iconButton("xmark", label: "Cancelar dictado") { controller.cancel() }
+                        .help("Cancelar dictado (Esc)")
                     Image(systemName: "waveform")
                         .foregroundStyle(.red)
                         .font(.system(size: 22, weight: .semibold))
