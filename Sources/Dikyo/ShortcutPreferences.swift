@@ -9,6 +9,13 @@ final class ShortcutPreferences: ObservableObject {
         let id: UUID?
     }
     @Published private(set) var bindings: [ShortcutBinding]
+    @Published var behavior: ShortcutBehavior {
+        didSet {
+            guard behavior != oldValue else { return }
+            defaults.set(behavior.rawValue, forKey: "shortcutBehavior")
+            hotKey?.cancelHold()
+        }
+    }
     @Published private(set) var editing: Edit?
     @Published private(set) var message: String?
     @Published private(set) var available: Set<UUID> = []
@@ -19,6 +26,7 @@ final class ShortcutPreferences: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        behavior = ShortcutBehavior(rawValue: defaults.string(forKey: "shortcutBehavior") ?? "") ?? .toggle
         if let data = defaults.data(forKey: "shortcutBindings.v1"),
            let saved = try? JSONDecoder().decode([ShortcutBinding].self, from: data),
            ShortcutBinding.validate(saved) == nil {

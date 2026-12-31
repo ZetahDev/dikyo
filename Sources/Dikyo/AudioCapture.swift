@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 
 struct Recording: Sendable {
@@ -62,7 +63,10 @@ struct CaptureWatchdog {
 
 // The recording buffer is guarded because AVAudioEngine invokes its tap on an audio thread.
 final class AudioCapture: @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
+    private var selectedDevice: AudioDeviceID?
+    private var monitorOnly = false
+    private var level = 0.0
     private let lock = NSLock()
     private var samples: [Float] = []
     private var rate: Double = 0
@@ -71,14 +75,17 @@ final class AudioCapture: @unchecked Sendable {
     private var watchdog = CaptureWatchdog(lastFrame: 0)
     static let durationLimit: TimeInterval = 300
 
-    func start() throws {
+    func start(device: String = MicrophoneDevices.systemDefault, preview: Bool = false) throws {
+        // A fresh engine follows the current system input; explicit choices are scoped to this engine.
+        engine = AVAudioEngine()
         let input = engine.inputNode
+        selectedDevice = try MicrophoneDevices.configure(input, selection: device)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw DictationError.audio("No hay un micrófono disponible.")
         }
         lock.lock()
-        samples = []; rate = format.sampleRate
+        samples = []; rate = format.sampleRate; monitorOnly = preview; level = 0
         maximumFrames = Int(rate * Self.durationLimit); recording = true
         watchdog = CaptureWatchdog(lastFrame: ProcessInfo.processInfo.systemUptime)
         lock.unlock()
@@ -101,6 +108,16 @@ final class AudioCapture: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard recording else { return }
         if buffer.frameLength > 0 { watchdog.receivedFrames(at: ProcessInfo.processInfo.systemUptime) }
+        if monitorOnly {
+            var sum = 0.0
+            for ch in 0..<c {
+                for i in 0..<Int(buffer.frameLength) {
+                    let value = Double(channels[ch][i]); sum += value * value
+                }
+            }
+            level = MicrophoneMeter.level(sumSquares: sum, count: Int(buffer.frameLength) * c)
+            return
+        }
         let count = min(Int(buffer.frameLength), maximumFrames - samples.count)
         guard count > 0 else { return }
         if c == 1 {
@@ -116,9 +133,14 @@ final class AudioCapture: @unchecked Sendable {
 
     // Called on the main actor; only frame timestamps are updated on the audio thread.
     func hasInterrupted() -> Bool {
-        let running = engine.isRunning
+        let running = engine.isRunning && (selectedDevice == nil || MicrophoneDevices.currentDevice(engine.inputNode) == selectedDevice)
         lock.lock(); defer { lock.unlock() }
         return recording && watchdog.interrupted(engineRunning: running, now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func meterLevel() -> Double {
+        lock.lock(); defer { lock.unlock() }
+        return level
     }
 
     func stop() -> Recording {
@@ -127,7 +149,7 @@ final class AudioCapture: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         recording = false
         let result = Recording(samples: samples, sampleRate: rate)
-        samples = []
+        samples = []; level = 0; selectedDevice = nil
         return result
     }
 }

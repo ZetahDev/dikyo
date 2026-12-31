@@ -44,31 +44,31 @@ public sealed class AudioCapture : IDisposable
     private WaveInEvent? input;
     private List<float> samples = [];
     private CaptureCompletion? completion;
+    private bool monitorOnly;
+    private double meterLevel;
     public event Action<Guid, Exception?>? UnexpectedStop;
 
-    public static IReadOnlyList<(int Id, string Name)> Devices()
-    {
-        List<(int, string)> devices = [];
-        for (int i = 0; i < WaveIn.DeviceCount; i++)
-            devices.Add((i, WaveIn.GetCapabilities(i).ProductName));
-        return devices;
-    }
-
-    public Guid Start(int deviceId)
+    public Guid Start(string deviceSelection, bool preview=false)
     {
         if (input is not null) throw new InvalidOperationException("Ya se está grabando.");
+        int deviceId=MicrophoneDevices.Resolve(deviceSelection,MicrophoneDevices.Available());
+        if(!MicrophoneDevices.Matches(deviceSelection,deviceId)) throw new InvalidOperationException("El micrófono cambió antes de iniciar.");
         var capture = new WaveInEvent
         {
             DeviceNumber = deviceId, WaveFormat = new WaveFormat(16000, 16, 1),
             BufferMilliseconds = 50, NumberOfBuffers = 3
         };
-        lock (gate) { samples = []; }
+        lock (gate) { samples = []; monitorOnly=preview; meterLevel=0; }
         var session = new CaptureCompletion();
         completion = session;
         capture.DataAvailable += OnData;
         capture.RecordingStopped += OnStopped;
         input = capture;
-        try { capture.StartRecording(); }
+        try
+        {
+            capture.StartRecording();
+            if(!MicrophoneDevices.Matches(deviceSelection,deviceId)) throw new InvalidOperationException("El micrófono cambió al iniciar.");
+        }
         catch
         {
             session.RequestStop();
@@ -84,6 +84,18 @@ public sealed class AudioCapture : IDisposable
         {
             if (!ReferenceEquals(sender,input)) return;
             if(e.BytesRecorded>0) completion?.ReceivedFrames(Stopwatch.GetTimestamp());
+            if(monitorOnly)
+            {
+                double sum=0;
+                int count=e.BytesRecorded/2;
+                for(int i=0;i<count;i++)
+                {
+                    double value=BinaryPrimitives.ReadInt16LittleEndian(e.Buffer.AsSpan(i*2,2))/32768.0;
+                    sum+=value*value;
+                }
+                meterLevel=MicrophoneMeter.Level(sum,count);
+                return;
+            }
             int length = Math.Min(e.BytesRecorded / 2, MaxSamples - samples.Count);
             for (int i = 0; i < length; i++) samples.Add(BinaryPrimitives.ReadInt16LittleEndian(e.Buffer.AsSpan(i*2,2)) / 32768f);
         }
@@ -102,6 +114,8 @@ public sealed class AudioCapture : IDisposable
         return session is not null && session.Id==id &&
             (session.Interrupted || session.MissingFrames(Stopwatch.GetTimestamp()));
     }
+
+    public double MeterLevel { get { lock(gate) return meterLevel; } }
 
     public async Task<float[]> StopAsync()
     {
@@ -123,7 +137,7 @@ public sealed class AudioCapture : IDisposable
             capture.RecordingStopped -= OnStopped;
             capture.Dispose();
             input = null; completion = null;
-            lock (gate) samples.Clear();
+            lock (gate) { samples.Clear(); meterLevel=0; }
         }
     }
 
@@ -137,6 +151,6 @@ public sealed class AudioCapture : IDisposable
             capture.Dispose();
             input = null; completion = null;
         }
-        lock (gate) samples.Clear();
+        lock (gate) { samples.Clear(); meterLevel=0; }
     }
 }

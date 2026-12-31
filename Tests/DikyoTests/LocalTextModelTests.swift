@@ -3,6 +3,11 @@ import Foundation
 @testable import Dikyo
 
 final class LocalTextModelTests: XCTestCase {
+    func testPolishingCannotRemoveHistoryPrivacyExclusion() {
+        XCTAssertFalse(HistoryPrivacy.permitsTransformation(source: "Mi contraseña es una palabra", output: "Una palabra"))
+        XCTAssertFalse(HistoryPrivacy.permitsTransformation(source: "Una palabra", output: "Mi contraseña es una palabra"))
+        XCTAssertTrue(HistoryPrivacy.permitsTransformation(source: "eh, hola", output: "Hola"))
+    }
     func testLightCleanupDoesNotRewriteFacts() {
         XCTAssertEqual(LightPolish.apply("Eh, mmm, TinyASR usa 16 kHz."), "TinyASR usa 16 kHz.")
         XCTAssertEqual(LightPolish.apply("Dijo «eh» y después habló."), "Dijo «eh» y después habló.")

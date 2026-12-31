@@ -53,10 +53,20 @@ final class DictationController: ObservableObject {
     @Published var polishModel: String = UserDefaults.standard.string(forKey: "polishModel") ?? "" {
         didSet { UserDefaults.standard.set(polishModel, forKey: "polishModel") }
     }
+    @Published var appWritingStyles: Bool = UserDefaults.standard.bool(forKey: "appWritingStyles") {
+        didSet { UserDefaults.standard.set(appWritingStyles, forKey: "appWritingStyles") }
+    }
+    @Published private(set) var appStyleOverrides = AppWritingContext.validatedOverrides(
+        UserDefaults.standard.dictionary(forKey: "appStyleOverrides") as? [String: String] ?? [:]
+    ) {
+        didSet { UserDefaults.standard.set(appStyleOverrides.mapValues(\.rawValue), forKey: "appStyleOverrides") }
+    }
+    private var activeWritingStyle: WritingStyle = .general
     private var activePolishMode: PolishMode = .off
     private var activePolishModel = ""
     private var polishTask: Task<String, Error>?
     private let outputDucking = OutputDucking()
+    private var recoveringVolume = false
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
     @Published private(set) var captureInterrupted = false
@@ -69,6 +79,8 @@ final class DictationController: ObservableObject {
     }
     private let sound = SoundFeedback()
     let vocabulary = VocabularyStore()
+    let history = HistoryStore()
+    private var historyTicket: UUID?
     private let correctionObserver = CorrectionObserver()
     @Published private(set) var activeSuggestion: CorrectionSuggestion?
     @Published private(set) var elapsed = 0
@@ -79,6 +91,7 @@ final class DictationController: ObservableObject {
     private var activeSource: DictationLanguage = .spanish
     private var activeAutoInsert = true
     var onPhaseChange: ((Phase) -> Void)?
+    let microphones = MicrophonePreview()
     private let capture = AudioCapture()
     private let recognizer: Recognizer
     private var target: InsertionTarget?
@@ -94,6 +107,21 @@ final class DictationController: ObservableObject {
             self.correctionObserver.stop()
             self.activeSuggestion = nil
             self.onPhaseChange?(self.phase)
+        }
+    }
+
+    func offerVolumeRecovery() {
+        guard outputDucking.hasPendingRecovery else { return }
+        recoveringVolume = true
+        defer { recoveringVolume = false }
+        let alert = NSAlert()
+        alert.messageText = "¿Recuperar el volumen anterior?"
+        alert.informativeText = "Dikyo detectó una reducción de volumen pendiente. Solo lo restaurará en el mismo dispositivo si sigue en el nivel reducido por Dikyo. Si lo cambiaste manualmente, no lo modificará."
+        alert.addButton(withTitle: "Restaurar")
+        alert.addButton(withTitle: "Conservar actual")
+        NSApp.activate(ignoringOtherApps: true)
+        if !outputDucking.recover(restore: alert.runModal() == .alertFirstButtonReturn) {
+            status = "No se pudo completar la recuperación del volumen. Vuelve a abrir Dikyo para intentarlo."
         }
     }
 
@@ -139,8 +167,20 @@ final class DictationController: ObservableObject {
         translationReady = availability == .installed
     }
 
+    @discardableResult
+    func setAppStyleOverride(_ raw: String, to style: WritingStyle) -> Bool {
+        guard let key = AppWritingContext.identifier(raw),
+              appStyleOverrides[key] != nil || appStyleOverrides.count < AppWritingContext.maximumOverrides
+        else { return false }
+        appStyleOverrides[key] = style
+        return true
+    }
+
+    func removeAppStyleOverride(_ key: String) { appStyleOverrides.removeValue(forKey: key) }
+
     func start(mode requestedMode: DictationMode = .dictate) {
-        guard phase == .idle else { return }
+        guard phase == .idle, !recoveringVolume else { return }
+        microphones.stop(message: "Prueba detenida para dictar.")
         correctionObserver.stop()
         activeSuggestion = nil; editPreview = nil; activeSelection = nil
         mode = requestedMode
@@ -148,6 +188,10 @@ final class DictationController: ObservableObject {
         activeOutput = requestedMode == .translate ? translationTarget : .original
         activeAutoInsert = insertAutomatically
         activePolishMode = polishMode; activePolishModel = polishModel
+        activeWritingStyle = AppWritingContext.capture(
+            enabled: appWritingStyles && polishMode == .localModel && requestedMode == .dictate,
+            overrides: appStyleOverrides, identity: AppWritingContext.foregroundIdentity
+        )
         refreshPermissions()
         overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
@@ -160,6 +204,7 @@ final class DictationController: ObservableObject {
             }
             activeSelection = selection
         }
+        historyTicket = requestedMode != .edit && history.enabled ? history.begin(safeTarget: originalTarget?.permitsHistory() == true) : nil
         generation = UUID()
         let current = generation
         status = "Preparando micrófono…"
@@ -174,7 +219,7 @@ final class DictationController: ObservableObject {
             }
             do {
                 if duckAudio { outputDucking.begin(fraction: Float(duckFraction)) }
-                try capture.start()
+                try capture.start(device: microphones.selection)
                 target = originalTarget
                 elapsed = 0; startedAt = Date()
                 status = mode == .translate ? "Traducir a \(activeOutput.title)" : (mode == .edit ? "Indica cómo editar el texto…" : "Escuchando…")
@@ -204,12 +249,14 @@ final class DictationController: ObservableObject {
         if capture.hasInterrupted() { interruptCapture(); return }
         timer?.invalidate(); timer = nil
         let recording = capture.stop(), destination = target
+        let ticket = historyTicket
+        historyTicket = nil
         outputDucking.end()
         if soundEnabled { sound.play(.stop) }
         target = nil
         let sourceLanguage = activeSource, requestedOutput = activeOutput
         let shouldInsert = activeAutoInsert
-        let requestedPolish = activePolishMode, model = activePolishModel
+        let requestedPolish = activePolishMode, model = activePolishModel, writingStyle = activeWritingStyle
         let selection = activeSelection
         activeSelection = nil
         let entries = vocabulary.entries
@@ -261,7 +308,7 @@ final class DictationController: ObservableObject {
                     case .light: final = LightPolish.apply(text)
                     case .localModel:
                         status = "Puliendo en el Mac…"
-                        let task = Task { try await LocalTextModel().polish(text, model: model) }
+                        let task = Task { try await LocalTextModel().polish(text, model: model, style: writingStyle) }
                         polishTask = task
                         do { final = try await task.value }
                         catch { polishFallback = true }
@@ -310,6 +357,12 @@ final class DictationController: ObservableObject {
                 }
                 else { result = .noField }
                 guard current == generation else { return }
+                // Only a successful, non-cancelled recognition in the original
+                // verified non-sensitive editor may be stored. No failed translation.
+                if ticket != nil, HistoryPrivacy.permitsTransformation(source: rawText, output: final),
+                   result != .secureField, result != .focusChanged, result != .noPermission, result != .noField {
+                    history.record(final, permission: ticket, safeTarget: destination?.permitsHistory() == true)
+                }
                 overlayResult = result
                 overlayHasText = result != .inserted
                 status = polishFallback ? (result == .inserted ? "Texto original insertado (modelo local no disponible)" : result.message + " · Se conservó el original.") : result.message
@@ -329,6 +382,7 @@ final class DictationController: ObservableObject {
     }
 
     func cancel() {
+        microphones.stop()
         cleanUpCapture(interrupted: false)
     }
 
@@ -344,6 +398,7 @@ final class DictationController: ObservableObject {
         if wasRecording && soundEnabled { sound.play(.stop) }
         overlayResult = nil; overlayHasText = false
         target = nil
+        historyTicket = nil
         captureInterrupted = interrupted
         if interrupted {
             status = "El micrófono se desconectó o dejó de responder. Intenta dictar de nuevo."
