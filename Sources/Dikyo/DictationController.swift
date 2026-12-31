@@ -54,6 +54,8 @@ final class DictationController: ObservableObject {
     @Published private(set) var captureInterrupted = false
     private let sound = SoundFeedback()
     let vocabulary = VocabularyStore()
+    let history = HistoryStore()
+    private var historyTicket: UUID?
     private let correctionObserver = CorrectionObserver()
     @Published private(set) var activeSuggestion: CorrectionSuggestion?
     @Published private(set) var elapsed = 0
@@ -150,6 +152,7 @@ final class DictationController: ObservableObject {
         refreshPermissions()
         overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
+        historyTicket = history.enabled ? history.begin(safeTarget: originalTarget?.permitsHistory() == true) : nil
         generation = UUID()
         let current = generation
         status = "Preparando micrófono…"
@@ -194,6 +197,8 @@ final class DictationController: ObservableObject {
         if capture.hasInterrupted() { interruptCapture(); return }
         timer?.invalidate(); timer = nil
         let recording = capture.stop(), destination = target
+        let ticket = historyTicket
+        historyTicket = nil
         outputDucking.end()
         if soundEnabled { sound.play(.stop) }
         target = nil
@@ -256,6 +261,11 @@ final class DictationController: ObservableObject {
                 }
                 else { result = .noField }
                 guard current == generation else { return }
+                // Only a successful, non-cancelled recognition in the original
+                // verified non-sensitive editor may be stored. No failed translation.
+                if ticket != nil, result != .secureField, result != .focusChanged, result != .noPermission, result != .noField {
+                    history.record(final, permission: ticket, safeTarget: destination?.permitsHistory() == true)
+                }
                 overlayResult = result
                 overlayHasText = result != .inserted
                 status = result.message
@@ -289,6 +299,7 @@ final class DictationController: ObservableObject {
         if wasRecording && soundEnabled { sound.play(.stop) }
         overlayResult = nil; overlayHasText = false
         target = nil
+        historyTicket = nil
         captureInterrupted = interrupted
         if interrupted {
             status = "El micrófono se desconectó o dejó de responder. Intenta dictar de nuevo."

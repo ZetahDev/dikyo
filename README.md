@@ -37,7 +37,7 @@ Opcionalmente activa **Sugerir correcciones después de dictar** y elige 15 o 30
 ## Privacidad
 
 - Grabación bajo demanda, duración máxima cinco minutos. El audio se conserva únicamente en memoria y se descarta al finalizar.
-- El último texto solo vive en memoria. No hay historial persistente, telemetría propia, llamadas a APIs ni un servidor. Para recuperar el volumen tras un cierre inesperado solo se guarda temporalmente el identificador del dispositivo, el control de volumen y sus niveles original y reducido.
+- El último texto solo vive en memoria por defecto. El historial local puede activarse voluntariamente; no hay telemetría propia, llamadas a APIs ni un servidor. Para recuperar el volumen tras un cierre inesperado solo se guarda temporalmente el identificador del dispositivo, el control de volumen y sus niveles original y reducido.
 - El atajo está registrado con Carbon, no intercepta lo que escribes.
 - Inserción mediante Cmd+V en el campo original validado por Accesibilidad. Para el pegado automático, Dikyo conserva los formatos existentes del portapapeles en RAM, utiliza texto marcado como transitorio, y restaura el contenido anterior al terminar, siempre que no hayas copiado algo nuevo durante el proceso. Si no puede respaldar el contenido de forma segura (por ejemplo, archivos prometidos, datos protegidos o más de 64 MiB), ofrece el botón Copiar sin sobrescribirlo. Solo el botón Copiar deja el dictado en el portapapeles intencionalmente. Algunos gestores de historial que no respetan las marcas transitorias pueden registrar el cambio temporal. La confirmación de inserción requiere comprobar que el valor del editor cambió y contiene el texto; si el editor no permite verificarlo, se muestra el botón Copiar sin repetir el pegado automáticamente. Puedes desactivar inserción automática.
 - Si cambia el campo, no se inserta el texto. Se excluyen los campos seguros identificables por macOS. No se envía ningún mensaje.
@@ -109,3 +109,9 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 - Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
 
 El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.
+
+### Historial local (opcional)
+
+En Configuración → Historial se puede activar el almacenamiento de texto local, buscar dictados, copiarlos explícitamente o eliminarlos individualmente o todos. Está desactivado de fábrica; desactivarlo borra los registros. Solo una instancia gráfica por perfil puede acceder al historial. Conservación: 24 horas, 7 días (predeterminado) o 30 días; tope 200 entradas y 1 MiB. Se depura al iniciar, durante la ejecución y al guardar. Nunca se guardan grabaciones ni se sincroniza el historial. macOS guarda el archivo en Application Support de Dikyo con permisos de usuario; Windows en LocalAppData de Dikyo dentro del perfil del usuario. No es un almacén de contraseñas ni un historial cifrado independiente del sistema operativo.
+
+Solo se guardan reconocimientos completados desde un editor verificable no protegido que sigue activo; no se almacenan cancelaciones, errores de reconocimiento ni traducciones fallidas. Se omiten patrones de credenciales conocidos, pero no existe un detector infalible de secretos. Desactiva el historial cuando dictes información privada, aunque el campo parezca normal.

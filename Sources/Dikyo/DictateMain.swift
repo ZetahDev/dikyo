@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controller: DictationController!
     private var overlay: DictationOverlay!
     private var activityObserver: NSObjectProtocol?
+    private var historyTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -60,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Permission check: accessibility=\(AXIsProcessTrusted(), privacy: .public)")
         controller.offerVolumeRecovery()
         controller.warm()
+        historyTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.controller.history.prune() }
+        }
         if !UserDefaults.standard.bool(forKey: "didShowWelcome") {
             UserDefaults.standard.set(true, forKey: "didShowWelcome")
             DispatchQueue.main.async { [weak self] in self?.togglePopover() }
@@ -96,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
                 AudioSettingsView(controller: controller)
                     .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
+                HistorySettingsView(store: controller.history)
+                    .tabItem { Label("Historial", systemImage: "clock") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window
@@ -134,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        historyTimer?.invalidate()
         controller.cancel()
         if let activityObserver { NSWorkspace.shared.notificationCenter.removeObserver(activityObserver) }
     }
@@ -158,8 +165,20 @@ struct DictateMain {
             return
         }
         let app = NSApplication.shared
+        guard let instanceLock = AppInstanceLock() else {
+            let existing = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+                .first { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            if let existing { existing.activate(options: []) }
+            else {
+                let alert = NSAlert()
+                alert.messageText = "Dikyo no pudo abrirse."
+                alert.informativeText = "Ya hay una instancia abierta o no se pudo bloquear el almacenamiento local."
+                alert.runModal()
+            }
+            return
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
-        withExtendedLifetime(delegate) { app.run() }
+        withExtendedLifetime((delegate, instanceLock)) { app.run() }
     }
 }

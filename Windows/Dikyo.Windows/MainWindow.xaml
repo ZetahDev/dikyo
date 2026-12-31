@@ -50,7 +50,8 @@
     <Button Content="Añadir" Width="90" Click="AddVocabulary"/>
     <Button Content="Eliminar" Width="90" Margin="8,0,0,0" Click="RemoveVocabulary"/>
    </StackPanel>
-   <TextBlock Text="El texto se conserva en memoria hasta el próximo dictado. El portapapeles solo cambia cuando pulsas Copiar. Traducción local: pendiente." TextWrapping="Wrap" Foreground="#546174"/>
+   <Button Content="Historial local" Click="OpenHistory" Margin="0,0,0,8" Height="32"/>
+   <TextBlock Text="El texto se conserva en memoria salvo si activas el historial local opcional. El portapapeles solo cambia cuando pulsas Copiar. Traducción local: pendiente." TextWrapping="Wrap" Foreground="#546174"/>
    <Button Content="Cerrar a la bandeja" Click="HideSettings" Margin="0,16,0,0" Height="32"/>
   </StackPanel>
  </ScrollViewer>
