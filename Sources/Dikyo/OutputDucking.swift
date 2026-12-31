@@ -11,51 +11,158 @@ final class OutputDucking {
         let element: AudioObjectPropertyElement
     }
 
+    struct Recovery: Codable, Equatable {
+        let uid: String
+        let selector: UInt32
+        let element: UInt32
+        let original: Float
+        let lowered: Float
+
+        var valid: Bool {
+            !uid.isEmpty && original.isFinite && lowered.isFinite &&
+                (0...1).contains(lowered) && lowered < original && original <= 1
+        }
+    }
+
     protocol VolumeAccess {
         func outputControls() -> [Control]
+        func resolve(_ recovery: Recovery) -> Control?
         func read(_ control: Control) -> Float?
         func write(_ volume: Float, to control: Control) -> Bool
     }
 
-    private struct Change {
-        let control: Control
-        let original: Float
-        let lowered: Float
+    protocol Journal {
+        func load() throws -> [Recovery]
+        func save(_ records: [Recovery]) throws
     }
+
     private let access: any VolumeAccess
-    private var changes: [Change] = []
+    private let journal: any Journal
+    private var changes: [Recovery] = []
 
-    init(access: any VolumeAccess = CoreAudioVolume()) {
+    init(access: any VolumeAccess = CoreAudioVolume(), journal: any Journal = FileVolumeJournal()) {
         self.access = access
+        self.journal = journal
     }
 
-    /// Fraction of the existing level, not an absolute volume.
+    var hasPendingRecovery: Bool {
+        guard changes.isEmpty else { return false }
+        return (try? journal.load().isEmpty == false) ?? false
+    }
+
+    /// A crash leaves a write-ahead record. The next instance requires an explicit decision.
+    @discardableResult
+    func recover(restore: Bool) -> Bool {
+        guard changes.isEmpty, let records = try? journal.load() else { return false }
+        do {
+            let unresolved = restore ? recoverableRemainder(records) : []
+            try journal.save(unresolved)
+            return unresolved.isEmpty
+        } catch { return false }
+    }
+
+    /// Never change a device unless the write-ahead record has been persisted first.
     func begin(fraction: Float) {
-        guard changes.isEmpty, fraction.isFinite, (0..<1).contains(fraction) else { return }
+        guard changes.isEmpty, fraction.isFinite, (0..<1).contains(fraction),
+              let records = try? journal.load(), records.isEmpty else { return }
         for control in access.outputControls() {
             guard let original = access.read(control), original.isFinite, original > 0, original <= 1 else { continue }
             let lowered = original * fraction
+            let record = Recovery(uid: control.uid, selector: control.selector, element: control.element,
+                                  original: original, lowered: lowered)
+            do { try journal.save(changes + [record]) } catch { break }
+            changes.append(record)
             guard access.write(lowered, to: control) else { continue }
-            // Some hardware rounds to discrete steps. Remember the applied value.
-            let applied = access.read(control) ?? lowered
-            changes.append(Change(control: control, original: original, lowered: applied))
-        }
-    }
-
-    func end() {
-        let snapshot = changes
-        changes.removeAll()
-        for change in snapshot {
-            // Do not override a manual volume change or an unrelated output device.
-            guard let actual = access.read(change.control),
-                  abs(actual - change.lowered) < 0.0005 else { continue }
-            if abs(actual - change.original) >= 0.0005 {
-                _ = access.write(change.original, to: change.control)
+            // If the driver quantizes, update the record with the verified actual level.
+            if let applied = access.read(control), applied.isFinite, (0...1).contains(applied) {
+                if abs(applied - original) < 0.0005 {
+                    changes.removeLast()
+                    try? journal.save(changes)
+                } else if applied < original {
+                    let actual = Recovery(uid: record.uid, selector: record.selector, element: record.element,
+                                          original: original, lowered: applied)
+                    let updated = Array(changes.dropLast()) + [actual]
+                    do {
+                        try journal.save(updated)
+                        changes = updated
+                    } catch {
+                        // If the new applied level cannot be journaled, undo it now, if still owned.
+                        if let current = access.read(control), abs(current - applied) < 0.0005 {
+                            if access.write(original, to: control) {
+                                changes.removeLast()
+                                try? journal.save(changes)
+                            }
+                        }
+                        break
+                    }
+                }
             }
         }
     }
 
+    func end() {
+        guard !changes.isEmpty else { return }
+        let unresolved = recoverableRemainder(changes)
+        changes.removeAll()
+        try? journal.save(unresolved)
+    }
+
+    private func recoverableRemainder(_ records: [Recovery]) -> [Recovery] {
+        records.filter { record in
+            guard record.valid else { return false }
+            guard let control = access.resolve(record), let actual = access.read(control), actual.isFinite else { return true }
+            // A manually changed level, including the original level, is never overwritten.
+            guard abs(actual - record.lowered) < 0.0005 else { return false }
+            guard access.write(record.original, to: control),
+                  let restored = access.read(control), restored.isFinite else { return true }
+            return abs(restored - record.lowered) < 0.0005
+        }
+    }
+
     deinit { end() }
+}
+
+extension OutputDucking.VolumeAccess {
+    func resolve(_ recovery: OutputDucking.Recovery) -> OutputDucking.Control? {
+        outputControls().first { $0.uid == recovery.uid && $0.selector == recovery.selector && $0.element == recovery.element }
+    }
+}
+
+/// An atomic file replacement leaves either the previous complete record or the next one.
+final class FileVolumeJournal: OutputDucking.Journal {
+    private let url: URL
+    private var lockFD: Int32 = -1
+
+    init(directory support: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Dikyo", isDirectory: true)) {
+        url = support.appendingPathComponent("volume-recovery.json")
+        do {
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            lockFD = open(support.appendingPathComponent("volume-recovery.lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+            if lockFD >= 0 && flock(lockFD, LOCK_EX | LOCK_NB) != 0 { close(lockFD); lockFD = -1 }
+        } catch { }
+    }
+
+    func load() throws -> [OutputDucking.Recovery] {
+        guard lockFD >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let data = try Data(contentsOf: url)
+        guard data.count <= 64 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+        let records = try JSONDecoder().decode([OutputDucking.Recovery].self, from: data)
+        guard records.allSatisfy(\.valid), records.count <= 2 else { throw CocoaError(.fileReadCorruptFile) }
+        return records
+    }
+
+    func save(_ records: [OutputDucking.Recovery]) throws {
+        guard lockFD >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        if records.isEmpty {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        } else {
+            try JSONEncoder().encode(records).write(to: url, options: .atomic)
+        }
+    }
+
+    deinit { if lockFD >= 0 { close(lockFD) } }
 }
 
 private struct CoreAudioVolume: OutputDucking.VolumeAccess {
@@ -81,6 +188,25 @@ private struct CoreAudioVolume: OutputDucking.VolumeAccess {
         }
         guard channels.allSatisfy({ writable($0) && read($0) != nil }) else { return [] }
         return channels
+    }
+
+    func resolve(_ recovery: OutputDucking.Recovery) -> Control? {
+        let supported = recovery.selector == kAudioDevicePropertyVolumeScalar && recovery.element <= 2 ||
+            recovery.selector == kAudioHardwareServiceDeviceProperty_VirtualMainVolume && recovery.element == kAudioObjectPropertyElementMain
+        guard supported else { return nil }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                  mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr,
+              size > 0 else { return nil }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.stride)
+        let status = devices.withUnsafeMutableBytes { bytes in
+            AudioObjectGetPropertyData(system, &address, 0, nil, &size, bytes.baseAddress!)
+        }
+        guard status == noErr, let device = devices.first(where: { uid(of: $0) == recovery.uid }) else { return nil }
+        return Control(device: device, uid: recovery.uid, selector: recovery.selector, element: recovery.element)
     }
 
     func read(_ control: Control) -> Float? {
