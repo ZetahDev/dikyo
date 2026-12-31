@@ -46,3 +46,7 @@ CI runs the native engine on Windows with synthetic Spanish and English speech, 
 Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por defecto se conserva un 15 % del volumen de salida multimedia anterior; puedes cambiarlo o desactivarlo en Configuración. Se restaura al terminar o cancelar, salvo que hayas ajustado el nivel manualmente. No se modifica el micrófono.
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
+
+### Volume recovery
+
+If Dikyo stops unexpectedly while output is reduced, its next launch offers restoration or keeping the current volume. Restoration only applies to the original endpoint if its current level still matches the recorded lowered level. The temporary local recovery record contains only endpoint identity and original/lowered levels; no recording or transcript is written. If the device is unavailable, the record stays pending for a future launch or explicit discard.

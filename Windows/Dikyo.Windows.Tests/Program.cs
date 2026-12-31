@@ -36,7 +36,7 @@ foreach(var (filename,language,expected) in new[]{("spanish.wav","es","hola"),("
 }
 
 var fakeOutput=new FakeOutput(0.8f);
-using(var duck=new OutputDucking(()=>fakeOutput))
+using(var duck=new OutputDucking(()=>fakeOutput,_=>fakeOutput,new FakeJournal()))
 {
     duck.Begin(0.15f);
     Require(Math.Abs(fakeOutput.Volume-0.12f)<0.0001f,"reduce output relative to previous volume");
@@ -46,18 +46,88 @@ using(var duck=new OutputDucking(()=>fakeOutput))
     Require(Math.Abs(fakeOutput.Volume-0.8f)<0.0001f,"restore previous output volume");
 }
 var manual=new FakeOutput(0.6f);
-using(var duck=new OutputDucking(()=>manual))
+using(var duck=new OutputDucking(()=>manual,_=>manual,new FakeJournal()))
 {
     duck.Begin(0.15f);
     manual.Volume=0.42f;
     duck.End();
     Require(Math.Abs(manual.Volume-0.42f)<0.0001f,"respect manual volume change");
 }
-using(var duck=new OutputDucking(()=>throw new InvalidOperationException("no output")))
+using(var duck=new OutputDucking(()=>throw new InvalidOperationException("no output"),_=>throw new InvalidOperationException(),new FakeJournal()))
 {
     duck.Begin(0.15f);
     duck.End();
     Require(true,"unsupported output does not prevent dictation");
+}
+
+var recoveryOutput=new FakeOutput(0.8f);
+var journal=new FakeJournal();
+using(var running=new OutputDucking(()=>recoveryOutput,_=>recoveryOutput,journal))
+{
+    recoveryOutput.BeforeWrite=()=>Require(journal.Record is not null,"write-ahead record persisted before output change");
+    running.Begin(0.15f);
+    recoveryOutput.BeforeWrite=null;
+    var afterCrash=new FakeJournal { Record=journal.Record };
+    using var reopened=new OutputDucking(()=>recoveryOutput,_=>recoveryOutput,afterCrash);
+    Require(reopened.HasPendingRecovery,"restart detects pending volume recovery");
+    reopened.Begin(0.15f);
+    Require(Math.Abs(recoveryOutput.Volume-0.12f)<0.0001f,"no automatic restoration or nesting before user choice");
+    Require(reopened.Recover(true)&&Math.Abs(recoveryOutput.Volume-0.8f)<0.0001f&&afterCrash.Record is null,"explicit restart restoration clears record");
+}
+var pendingRecord=new OutputDucking.Recovery("test",0.8f,0.12f);
+var keep=new FakeOutput(0.12f);
+using(var reopened=new OutputDucking(()=>keep,_=>keep,new FakeJournal { Record=pendingRecord }))
+    Require(reopened.Recover(false)&&Math.Abs(keep.Volume-0.12f)<0.0001f,"keep choice does not restore volume");
+var changed=new FakeOutput(0.42f);
+using(var reopened=new OutputDucking(()=>changed,_=>changed,new FakeJournal { Record=pendingRecord }))
+    Require(reopened.Recover(true)&&Math.Abs(changed.Volume-0.42f)<0.0001f,"restart respects manual level");
+var wrong=new FakeOutput(0.12f) { Id="other" };
+using(var reopened=new OutputDucking(()=>wrong,_=>wrong,new FakeJournal { Record=pendingRecord }))
+    Require(!reopened.Recover(true)&&reopened.HasPendingRecovery&&Math.Abs(wrong.Volume-0.12f)<0.0001f,"different endpoint remains untouched");
+var failure=new FakeOutput(0.8f);
+var failedJournal=new FakeJournal { FailNext=true };
+using(var failing=new OutputDucking(()=>failure,_=>failure,failedJournal))
+{
+    failing.Begin(0.15f);
+    Require(Math.Abs(failure.Volume-0.8f)<0.0001f&&failedJournal.Record is null,"failed journal save prevents audio modification");
+    failing.Begin(0.15f);
+    failure.FailRestore=true;
+    failing.End();
+    Require(failing.HasPendingRecovery&&!failing.Recover(true),"failed restoration retains record");
+    failure.FailRestore=false;
+    Require(failing.Recover(true)&&Math.Abs(failure.Volume-0.8f)<0.0001f,"failed restore can be retried safely");
+}
+
+string recoveryDirectory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
+try
+{
+    using(var file=new OutputDucking.FileVolumeJournal(recoveryDirectory))
+    {
+        file.Save(pendingRecord);
+        using var locked=new OutputDucking.FileVolumeJournal(recoveryDirectory);
+        bool blocked=false;
+        try { locked.Save(null); } catch(IOException) { blocked=true; }
+        Require(blocked&&file.Load()==pendingRecord,"file journal prevents concurrent owner overwrite");
+    }
+    using var reopened=new OutputDucking.FileVolumeJournal(recoveryDirectory);
+    Require(reopened.Load()==pendingRecord,"file journal survives process reopening");
+    var rounded=pendingRecord with { Lowered=0.1f };
+    reopened.Save(rounded);
+    Require(reopened.Load()==rounded,"atomic file replacement retains complete recovery record");
+    reopened.Save(null);
+    Require(reopened.Load() is null,"normal cleanup removes recovery record");
+}
+finally { Directory.Delete(recoveryDirectory,true); }
+
+var roundedOutput=new FakeOutput(0.8f) { RoundDown=true, FailRestore=true };
+var roundedJournal=new FakeJournal { FailOnSave=2 };
+using(var roundedDucking=new OutputDucking(()=>roundedOutput,_=>roundedOutput,roundedJournal))
+{
+    roundedDucking.Begin(0.15f);
+    Require(Math.Abs(roundedOutput.Volume-0.1f)<0.0001f&&roundedJournal.Record?.Lowered==0.1f,"rounded level retained when journal update and restoration transiently fail");
+    roundedOutput.FailRestore=false;
+    roundedDucking.End();
+    Require(Math.Abs(roundedOutput.Volume-0.8f)<0.0001f&&roundedJournal.Record is null,"rounded level can be restored at normal stop");
 }
 
 var unexpected=new CaptureCompletion();
@@ -79,6 +149,26 @@ Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers r
 
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {
-    public float Volume { get; set; }=volume;
+    private float current=volume;
+    public string Id { get; set; }="test";
+    public bool FailRestore { get; set; }
+    public bool RoundDown { get; set; }
+    public Action? BeforeWrite { get; set; }
+    public float Volume { get=>current; set { if(FailRestore&&value>0.15f)throw new IOException(); BeforeWrite?.Invoke(); current=RoundDown&&value<0.15f?0.1f:value; } }
+    public void Dispose() { }
+}
+sealed class FakeJournal : OutputDucking.IJournal
+{
+    public OutputDucking.Recovery? Record { get; set; }
+    public bool FailNext { get; set; }
+    public int? FailOnSave { get; set; }
+    private int saves;
+    public OutputDucking.Recovery? Load()=>Record;
+    public void Save(OutputDucking.Recovery? record)
+    {
+        saves++;
+        if(FailNext||saves==FailOnSave) { FailNext=false; throw new IOException(); }
+        Record=record;
+    }
     public void Dispose() { }
 }
