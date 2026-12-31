@@ -31,11 +31,30 @@ Selecciona español, inglés, portugués o italiano como idioma de origen. El at
 Requisitos: macOS 15+, Xcode/Command Line Tools, Swift 5.10+ y Rust (Cargo). Traducción directa en macOS 26+.
 
 ```sh
-./Scripts/bootstrap.sh       # revisión fija, descarga solo tres archivos y comprueba SHA-256
+git clone https://github.com/ZetahDev/dikyo.git
+cd dikyo
+./Scripts/bootstrap.sh       # descarga y verifica TinyASR y los tres modelos; compila el motor local
 swift test -c release
 ./Scripts/build-app.sh       # genera dist/Dikyo.app y firma ad hoc
 open "dist/Dikyo.app"
 ```
+
+### ¿Qué se descarga al instalar?
+
+El comando `./Scripts/bootstrap.sh` obtiene el código fuente oficial de TinyASR desde GitHub, fijado a una revisión concreta, y compila la biblioteca Rust localmente. Después descarga únicamente tres archivos comprimidos de la organización verificada [TelegramMessenger en Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models):
+
+| Archivo | Finalidad | Descarga aproximada |
+|---|---|---:|
+| `en-es-it-pt.tzf.gz` | Reconocimiento de voz (español, inglés, italiano y portugués) | 32,2 MB |
+| `silero_vad.onnx.gz` | Detectar voz y distinguirla del silencio | 1,9 MB |
+| `tinypar.tpar.gz` | Organizar textos largos en párrafos | 0,7 MB |
+| **Total de modelos** | | **34,9 MB** |
+
+Se comprueba el SHA-256 de cada archivo antes de descomprimirlo. Los modelos se almacenan en `.assets/`, se reutilizan en compilaciones posteriores y no se descargan de nuevo mientras su hash coincida. No se descargan todos los idiomas ni los checkpoints de entrenamiento grandes. No se solicita una cuenta de Hugging Face ni claves de API.
+
+Internet es necesario para la descarga inicial, no para el dictado. El audio del micrófono se procesa en el equipo. Si eliges traducir, el botón **Preparar idiomas sin conexión** solicita una descarga adicional del sistema de traducción de Apple; es opcional, distinta de los modelos TinyASR y su tamaño depende de los idiomas. La instalación no activa el micrófono, no cambia permisos del sistema ni habilita inicio automático.
+
+`./Scripts/build-app.sh` llama al bootstrap por sí mismo, así que para compilar la app sin ejecutar las pruebas por separado basta con ese comando y después abrir `dist/Dikyo.app`.
 
 Abre `Package.swift` en Xcode después del bootstrap. El identificador interno de la aplicación se conserva para mantener preferencias y permisos existentes durante el cambio de marca. La firma es ad hoc por defecto. Para las builds locales de desarrollo usa `SIGNING_IDENTITY=<identidad local de codesign> ./Scripts/build-app.sh` con una identidad Apple Development existente, a fin de conservar una identidad estable entre compilaciones. El cambio de firma puede requerir volver a conceder permisos. Si se distribuye a terceros, preparar firma Developer ID y notarización. No se publica ni se instala automáticamente al iniciar sesión.
 
@@ -69,4 +88,7 @@ Pruebas de texto, separación de párrafos y conversión de audio. Las pruebas d
 ### Roadmap
 
 - macOS: cliente nativo Swift/SwiftUI, disponible en desarrollo.
-- Windows y Linux: futura implementación de cliente y adaptadores de audio, atajos, pegado y traducción nativos. TinyASR es compartible entre plataformas; actualmente la traducción depende del framework de Apple.
+- Windows (planificado): proyecto nativo independiente en C#/.NET (WPF), dentro de este mismo repositorio. Compilar TinyASR como DLL con su API C y reutilizar las revisiones, los modelos, la marca y las pruebas de transcripción. Los adaptadores de micrófono, atajos globales, inserción de texto y traducción serán específicos de Windows. Distribución como un ejecutable/instalador para Windows, sin depender de SwiftUI ni del framework Translation de Apple.
+- Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
+
+El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. Actualmente solo macOS tiene un cliente listo para uso; la versión Windows aún no está implementada.
