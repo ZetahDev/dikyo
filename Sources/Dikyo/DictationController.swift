@@ -247,7 +247,7 @@ final class DictationController: ObservableObject {
                 guard current == generation else { return }
                 // Only a successful, non-cancelled recognition in the original
                 // verified non-sensitive editor may be stored. No failed translation.
-                if ticket != nil {
+                if ticket != nil, result != .secureField, result != .focusChanged, result != .noPermission, result != .noField {
                     history.record(final, permission: ticket, safeTarget: destination?.permitsHistory() == true)
                 }
                 overlayResult = result

@@ -150,7 +150,8 @@ public partial class MainWindow : Window
             {
                 var outcome=await target.PasteAsync(result,settings.LearnCorrections,token);
                 token.ThrowIfCancellationRequested();
-                if(ticket is not null) history.Record(result,ticket,target.PermitsHistory());
+                if(ticket is not null && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
+                    history.Record(result,ticket,target.PermitsHistory());
                 if(outcome.Outcome==PasteOutcome.Inserted)
                 {
                     StatusText.Text="Texto insertado.";
