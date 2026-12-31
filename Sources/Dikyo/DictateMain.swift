@@ -78,7 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.title = "Configuración · Dikyo"
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.contentViewController = NSHostingController(rootView: ShortcutSettingsView(preferences: shortcuts, window: { [weak window] in window }))
+            window.contentViewController = NSHostingController(rootView: TabView {
+                ShortcutSettingsView(preferences: shortcuts, window: { [weak window] in window })
+                    .tabItem { Label("Atajos", systemImage: "keyboard") }
+                VocabularySettingsView(store: controller.vocabulary)
+                    .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
+            }.padding(.top, 12))
             window.center()
             settingsWindow = window
         }

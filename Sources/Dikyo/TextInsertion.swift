@@ -90,7 +90,7 @@ struct InsertionTarget {
     }
 
     @MainActor
-    func paste(_ text: String, isCurrent: () -> Bool) async -> InsertionResult {
+    func paste(_ text: String, isCurrent: () -> Bool, onVerified: ((CorrectionScope) -> Void)? = nil) async -> InsertionResult {
         func report(_ result: InsertionResult) -> InsertionResult {
             Self.logger.notice("Insertion outcome: \(result.rawValue, privacy: .public)")
             return result
@@ -141,12 +141,30 @@ struct InsertionTarget {
             try? await Task.sleep(for: .milliseconds(100))
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                   let updated = Self.focused(pid), CFEqual(finalFocus, updated) else { break }
-            if PasteSnapshot.confirmsInsertion(before: before, after: Self.textSnapshot(updated), transcript: text) {
+            let after = Self.textSnapshot(updated)
+            if PasteSnapshot.confirmsInsertion(before: before, after: after, transcript: text) {
+                if let onVerified, let value = after.value, let prior = before.value,
+                   !prior.precomposedStringWithCanonicalMapping.contains(text.precomposedStringWithCanonicalMapping),
+                   let scope = CorrectionScope.make(field: value, inserted: text) {
+                    onVerified(scope)
+                }
                 return report(.inserted)
             }
         }
         return report(.unverified)
     }
+
+    @MainActor
+    func readCorrectionFragment(_ scope: CorrectionScope) -> String? {
+        // Never query another editor, even if the application stayed the same.
+        guard AXIsProcessTrusted(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let element, let focused = Self.focused(pid), CFEqual(element, focused),
+              !Self.isSecure(focused), let field = Self.textSnapshot(focused).value else { return nil }
+        // Only the newly inserted region leaves this method; prefix/suffix are
+        // checked using hashes, and the complete field is never retained.
+        return scope.extract(from: field)
+    }
+
 }
 
 /// Ephemeral values of the focused editor only. Never logged or persisted.
@@ -157,6 +175,10 @@ struct PasteSnapshot: Equatable {
     static func confirmsInsertion(before: Self, after: Self, transcript: String) -> Bool {
         // Count alone is not enough (a separate edit could occur while the paste is pending).
         guard let prior = before.value, let next = after.value, prior != next, !transcript.isEmpty else { return false }
-        return next.precomposedStringWithCanonicalMapping.contains(transcript.precomposedStringWithCanonicalMapping)
+        let phrase = transcript.precomposedStringWithCanonicalMapping
+        func occurrences(_ field: String) -> Int {
+            field.precomposedStringWithCanonicalMapping.components(separatedBy: phrase).count - 1
+        }
+        return occurrences(next) > occurrences(prior)
     }
 }

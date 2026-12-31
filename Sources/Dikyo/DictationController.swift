@@ -44,6 +44,9 @@ final class DictationController: ObservableObject {
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
     private let sound = SoundFeedback()
+    let vocabulary = VocabularyStore()
+    private let correctionObserver = CorrectionObserver()
+    @Published private(set) var activeSuggestion: CorrectionSuggestion?
     @Published private(set) var elapsed = 0
     @Published private(set) var mode: DictationMode = .dictate
     @Published private(set) var activeOutput: OutputLanguage = .original
@@ -60,7 +63,15 @@ final class DictationController: ObservableObject {
     private var generation = UUID()
     private var lastToggle = Date.distantPast
 
-    init(resources: URL) { recognizer = Recognizer(resources: resources) }
+    init(resources: URL) {
+        recognizer = Recognizer(resources: resources)
+        vocabulary.onDisabled = { [weak self] in
+            guard let self else { return }
+            self.correctionObserver.stop()
+            self.activeSuggestion = nil
+            self.onPhaseChange?(self.phase)
+        }
+    }
 
     func warm() {
         Task {
@@ -106,6 +117,8 @@ final class DictationController: ObservableObject {
 
     func start(mode requestedMode: DictationMode = .dictate) {
         guard phase == .idle else { return }
+        correctionObserver.stop()
+        activeSuggestion = nil
         mode = requestedMode
         activeSource = language
         activeOutput = requestedMode == .translate ? translationTarget : .original
@@ -154,13 +167,16 @@ final class DictationController: ObservableObject {
         target = nil
         let sourceLanguage = activeSource, requestedOutput = activeOutput
         let shouldInsert = activeAutoInsert
+        let entries = vocabulary.entries
+        let hints = VocabularyRules.hints(entries)
         let current = generation
         status = "Transcribiendo localmente…"
         setPhase(.processing)
-        Task {
+        Task { [self] in
             do {
                 let pcm = try await Task.detached(priority: .userInitiated) { try recording.pcm16k() }.value
-                let text = try await recognizer.transcribe(pcm, language: sourceLanguage)
+                let rawText = try await recognizer.transcribe(pcm, language: sourceLanguage, vocabulary: hints)
+                let text = VocabularyRules.apply(entries, to: rawText)
                 guard current == generation else { return }
                 guard !text.isEmpty else {
                     status = "No se detectó voz. Intenta de nuevo."
@@ -191,7 +207,21 @@ final class DictationController: ObservableObject {
                 let result: InsertionResult
                 if !shouldInsert { result = .disabled }
                 else if !accessibilityGranted { result = .noPermission }
-                else if let destination { result = await destination.paste(final, isCurrent: { current == generation }) }
+                else if let destination {
+                    var scope: CorrectionScope?
+                    let learn = requestedOutput == .original && vocabulary.learnCorrections
+                    result = await destination.paste(final, isCurrent: { current == generation },
+                                                     onVerified: learn ? { scope = $0 } : nil)
+                    if current == generation, let scope, vocabulary.learnCorrections {
+                        correctionObserver.begin(scope: scope, target: destination, seconds: vocabulary.observationSeconds) { [weak self] suggestion in
+                            guard let self, self.vocabulary.propose(suggestion) else { return }
+                            if self.phase == .idle, self.activeSuggestion == nil {
+                                self.activeSuggestion = suggestion
+                                self.onPhaseChange?(.idle)
+                            }
+                        }
+                    }
+                }
                 else { result = .noField }
                 guard current == generation else { return }
                 overlayResult = result
@@ -209,6 +239,8 @@ final class DictationController: ObservableObject {
 
     func cancel() {
         generation = UUID()
+        correctionObserver.stop()
+        activeSuggestion = nil
         timer?.invalidate(); timer = nil
         if phase == .recording { _ = capture.stop(); if soundEnabled { sound.play(.stop) } }
         overlayResult = nil; overlayHasText = false
@@ -221,6 +253,13 @@ final class DictationController: ObservableObject {
         guard !lastText.isEmpty else { return }
         InsertionTarget.copy(lastText)
         status = "Copiado al portapapeles"
+    }
+
+    func resolveSuggestion(_ suggestion: CorrectionSuggestion, accept: Bool) {
+        if accept { vocabulary.accept(suggestion) } else { vocabulary.dismiss(suggestion) }
+        activeSuggestion = vocabulary.pending.first
+        if activeSuggestion == nil { overlayResult = nil; overlayHasText = false }
+        onPhaseChange?(phase)
     }
 
     func clear() { lastText = ""; overlayHasText = false; overlayResult = nil; status = "Listo para dictar" }

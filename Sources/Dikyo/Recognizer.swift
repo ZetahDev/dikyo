@@ -73,20 +73,20 @@ final class Recognizer: @unchecked Sendable {
         }
     }
 
-    func transcribe(_ pcm: [Float], language: DictationLanguage) async throws -> String {
+    func transcribe(_ pcm: [Float], language: DictationLanguage, vocabulary: String = "") async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                do { continuation.resume(returning: try self.decode(pcm, language: language)) }
+                do { continuation.resume(returning: try self.decode(pcm, language: language, vocabulary: vocabulary)) }
                 catch { continuation.resume(throwing: error) }
             }
         }
     }
 
-    func transcribeSynchronously(_ pcm: [Float], language: DictationLanguage) throws -> String {
-        try queue.sync { try decode(pcm, language: language) }
+    func transcribeSynchronously(_ pcm: [Float], language: DictationLanguage, vocabulary: String = "") throws -> String {
+        try queue.sync { try decode(pcm, language: language, vocabulary: vocabulary) }
     }
 
-    private func decode(_ pcm: [Float], language: DictationLanguage) throws -> String {
+    private func decode(_ pcm: [Float], language: DictationLanguage, vocabulary: String) throws -> String {
         guard pcm.count >= 1600 else { return "" }
         let model = try load()
         var error = [CChar](repeating: 0, count: 512)
@@ -94,6 +94,9 @@ final class Recognizer: @unchecked Sendable {
             throw DictationError.decoding(String(cString: error))
         }
         defer { tinyasr_file_free(file) }
+        if !vocabulary.isEmpty {
+            tinyasr_file_set_context(file, vocabulary, nil, nil, 1.5)
+        }
         var words: [RecognizedWord] = []
         func drain() throws {
             while let chunk = tinyasr_file_next(file) {

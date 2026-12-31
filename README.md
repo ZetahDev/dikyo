@@ -17,6 +17,12 @@ Aplicación de macOS en Swift y SwiftUI para dictar en cualquier aplicación con
 
 Selecciona español, inglés, portugués o italiano como idioma de origen. El atajo normal siempre dicta en ese idioma. Con macOS 26 o superior, **Control + Opción + Shift + Espacio** comienza o termina una traducción al idioma elegido en Traducir a (inglés por defecto si hablas español). Prepara las lenguas de traducción una vez mediante el botón correspondiente. En el engranaje de Configuración puedes añadir o cambiar atajos de ambas acciones, quitar alternativas y restaurar los valores originales. Las combinaciones se guardan localmente en UserDefaults; las que estén ocupadas se rechazan sin perder las anteriores. Se requiere Control, Opción o Comando con una tecla. La traducción de Apple es local pero requiere descargar previamente sus modelos. No se inserta automáticamente una traducción fallida; se conserva el original para copiarlo.
 
+## Diccionario personal
+
+Desde Configuración → Diccionario puedes añadir términos como TinyASR, XState o Typeless, indicando opcionalmente cómo los reconoce mal el modelo. Dikyo usa los términos guardados como contexto de TinyASR y aplica las correcciones aprobadas respetando los límites de las palabras.
+
+Opcionalmente activa **Sugerir correcciones después de dictar** y elige 15 o 30 segundos. La observación solo comienza tras un pegado comprobado en el mismo campo de texto. Si cambias de campo, editas el texto anterior o posterior al dictado, o comienzas otro dictado, deja de observar. Los textos completos y las sugerencias pendientes no se conservan en disco; solo las reglas que guardas explícitamente se almacenan en las preferencias locales. El aprendizaje está desactivado por defecto y nunca se usa para grabar pulsaciones, entrenar modelos de terceros o guardar contraseñas. Se excluyen las traducciones y los campos protegidos. No hay descarga adicional.
+
 ## Privacidad
 
 - Grabación bajo demanda, duración máxima cinco minutos. El audio se conserva únicamente en memoria y se descarta al finalizar.
@@ -83,7 +89,7 @@ swift test -c release
 ./Scripts/smoke-test.sh
 ```
 
-Pruebas de texto, separación de párrafos y conversión de audio. Las pruebas de humo sintetizan audio de prueba local, transcriben español e inglés y comprueban que el silencio no genere texto. La autorización de micrófono y accesibilidad y la inserción en aplicaciones reales requieren revisión interactiva por el usuario.
+Pruebas de texto, separación de párrafos, conversión de audio, límites de observación y reglas del diccionario. Las pruebas de humo sintetizan audio de prueba local, transcriben español e inglés y comprueban que el silencio no genere texto. La autorización de micrófono y accesibilidad y la inserción en aplicaciones reales requieren revisión interactiva por el usuario.
 
 ### Roadmap
 
