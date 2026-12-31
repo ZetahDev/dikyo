@@ -10,6 +10,7 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
 /// A conservative local filter, not a guarantee that arbitrary sensitive prose is detectable.
 enum HistoryPrivacy {
     private static let sensitive = #"(?i)(password|passcode|passwd|contrase(?:ñ|n)a|clave\s+(?:secreta|de\s+acceso)|api[ _-]?key|token\s*(?:de\s+acceso|[:=])|private\s+key|clave\s+privada|\b(?:pin|otp|passphrase|secret|secreto|bearer)\b|c[oó]digo\s+(?:de\s+)?(?:verificaci[oó]n|seguridad)|\b(?:sk|ghp|gho|xox[baprs])[-_][a-z0-9_-]{12,}|\b(?:\d[ -]?){12,19}\b|^\s*\d{4,8}\s*$|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)"#
+    static func permitsTransformation(source: String, output: String) -> Bool { permits(source) && permits(output) }
     static func permits(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && text.utf8.count <= 16_384 &&

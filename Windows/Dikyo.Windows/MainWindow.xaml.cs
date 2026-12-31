@@ -168,7 +168,8 @@ public partial class MainWindow : Window
             if(settings.Sound) SystemSounds.Beep.Play();
             string language=settings.Language;
             var vocabulary=settings.Vocabulary.ToArray();
-            string result=await Task.Run(()=>VocabularyRules.Apply(vocabulary,recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary))));
+            string recognized=await Task.Run(()=>recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary)));
+            string result=VocabularyRules.Apply(vocabulary,recognized);
             token.ThrowIfCancellationRequested();
             bool polishFallback=false;
             if(!string.IsNullOrWhiteSpace(result))
@@ -188,7 +189,7 @@ public partial class MainWindow : Window
             {
                 var outcome=await target.PasteAsync(result,settings.LearnCorrections,token);
                 token.ThrowIfCancellationRequested();
-                if(ticket is not null && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
+                if(ticket is not null && HistoryPrivacy.PermitsTransformation(recognized,result) && outcome.Outcome!=PasteOutcome.FocusChanged && outcome.Outcome!=PasteOutcome.NoField)
                     history.Record(result,ticket,target.PermitsHistory());
                 if(outcome.Outcome==PasteOutcome.Inserted)
                 {
@@ -204,7 +205,7 @@ public partial class MainWindow : Window
                 StatusText.Text=message; overlay.Render(message,last,copy:true);
             }
             else {
-                if(ticket is not null) history.Record(result,ticket,target?.PermitsHistory()==true);
+                if(ticket is not null && HistoryPrivacy.PermitsTransformation(recognized,result)) history.Record(result,ticket,target?.PermitsHistory()==true);
                 StatusText.Text=polishFallback?"Texto original listo: modelo local no disponible.":"Texto listo.";
                 overlay.Render(StatusText.Text,last,copy:true); }
         }

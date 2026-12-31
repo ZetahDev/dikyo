@@ -149,6 +149,9 @@ Require(watching.MissingFrames(now+3*Stopwatch.Frequency),"missing PCM watchdog"
 watching.ReceivedFrames(now+3*Stopwatch.Frequency);
 Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers renew watchdog");
 
+Require(!HistoryPrivacy.PermitsTransformation("Mi contraseña es una palabra","Una palabra"),"polishing cannot remove history privacy exclusion");
+Require(!HistoryPrivacy.PermitsTransformation("Una palabra","Mi contraseña es una palabra"),"polishing output privacy checked");
+Require(HistoryPrivacy.PermitsTransformation("eh, hola","Hola"),"ordinary transformation may be recorded");
 Require(LightPolish.Apply("Eh, mmm, TinyASR usa 16 kHz.")=="TinyASR usa 16 kHz.","local light cleanup");
 Require(LightPolish.Apply("Dijo «eh»")== "Dijo «eh»","preserve quoted words");
 Require(!LocalTextModel.AcceptablePolish("30 pesos","300 pesos"),"reject changed numbers");
