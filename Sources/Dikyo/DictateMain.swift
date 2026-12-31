@@ -30,10 +30,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         popover.contentViewController = NSHostingController(rootView: DictateView(controller: controller, shortcuts: shortcuts, onSettings: { [weak self] in self?.openSettings() }, onQuit: { NSApp.terminate(nil) }))
         overlay = DictationOverlay(controller: controller)
         controller.onPhaseChange = { [weak self] phase in
-            self?.updateIcon(phase)
-            self?.overlay.update(phase)
+            guard let self else { return }
+            let escapeStatus = self.hotKey?.setEscapeEnabled(phase == .recording)
+            if let escapeStatus, escapeStatus != noErr {
+                Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").warning("Esc shortcut unavailable: \(escapeStatus, privacy: .public)")
+            }
+            self.updateIcon(phase)
+            self.overlay.update(phase)
         }
-        hotKey = HotKey { [weak self] mode in
+        hotKey = HotKey(onCancel: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.controller.phase == .recording else { return }
+                self.controller.cancel()
+            }
+        }) { [weak self] mode in
             Task { @MainActor in
                 guard let self else { return }
                 if self.popover.isShown { self.popover.performClose(nil) }
@@ -83,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Atajos", systemImage: "keyboard") }
                 VocabularySettingsView(store: controller.vocabulary)
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
+                AudioSettingsView(controller: controller)
+                    .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window

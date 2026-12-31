@@ -15,6 +15,7 @@ let package = Package(
             linkerSettings: [
                 .unsafeFlags(["-L", root + "/Vendor/tinyasr/target/release", "-ltinyasr"]),
                 .linkedFramework("AppKit"), .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"),
                 .linkedFramework("Carbon"), .linkedFramework("ApplicationServices")
             ]
         ),

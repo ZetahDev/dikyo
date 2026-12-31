@@ -48,8 +48,30 @@ final class HotKey {
     private var eventHandler: EventHandlerRef?
     private var hotKeys: [EventHotKeyRef] = []
     private var modeByID: [UInt32: DictationMode] = [:]
+    private var escapeKey: EventHotKeyRef?
+    private let onCancel: () -> Void
     private let callback: (DictationMode) -> Void
-    init(callback: @escaping (DictationMode) -> Void) { self.callback = callback }
+
+    init(onCancel: @escaping () -> Void = {}, callback: @escaping (DictationMode) -> Void) {
+        self.onCancel = onCancel
+        self.callback = callback
+    }
+
+    /// Plain Esc belongs to Dikyo only during active recording.
+    @discardableResult
+    func setEscapeEnabled(_ enabled: Bool) -> OSStatus {
+        if !enabled {
+            guard let escapeKey else { return noErr }
+            let status = UnregisterEventHotKey(escapeKey)
+            if status == noErr { self.escapeKey = nil }
+            return status
+        }
+        if escapeKey != nil { return noErr }
+        let status = ensureHandler()
+        guard status == noErr else { return status }
+        return RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x5A445443, id: 0),
+                                   GetApplicationEventTarget(), 0, &escapeKey)
+    }
 
     private func ensureHandler() -> OSStatus {
         if eventHandler != nil { return noErr }
@@ -61,6 +83,10 @@ final class HotKey {
                                            MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard result == noErr, id.signature == 0x5A445443 else { return OSStatus(eventNotHandledErr) }
             let owner = Unmanaged<HotKey>.fromOpaque(data).takeUnretainedValue()
+            if id.id == 0, owner.escapeKey != nil {
+                owner.onCancel()
+                return noErr
+            }
             guard let mode = owner.modeByID[id.id] else { return OSStatus(eventNotHandledErr) }
             owner.callback(mode)
             return noErr
@@ -93,6 +119,7 @@ final class HotKey {
     }
 
     deinit {
+        setEscapeEnabled(false)
         unregisterAll()
         if let eventHandler { RemoveEventHandler(eventHandler) }
     }

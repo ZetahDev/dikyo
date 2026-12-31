@@ -41,6 +41,13 @@ final class DictationController: ObservableObject {
     @Published var soundEnabled: Bool = UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
     }
+    @Published var duckAudio: Bool = UserDefaults.standard.object(forKey: "duckAudio") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(duckAudio, forKey: "duckAudio") }
+    }
+    @Published var duckFraction: Double = UserDefaults.standard.object(forKey: "duckFraction") as? Double ?? 0.15 {
+        didSet { UserDefaults.standard.set(duckFraction, forKey: "duckFraction") }
+    }
+    private let outputDucking = OutputDucking()
     @Published private(set) var overlayResult: InsertionResult?
     @Published private(set) var overlayHasText = false
     private let sound = SoundFeedback()
@@ -139,6 +146,7 @@ final class DictationController: ObservableObject {
                 setPhase(.idle); return
             }
             do {
+                if duckAudio { outputDucking.begin(fraction: Float(duckFraction)) }
                 try capture.start()
                 target = originalTarget
                 elapsed = 0; startedAt = Date()
@@ -153,6 +161,7 @@ final class DictationController: ObservableObject {
                     }
                 }
             } catch {
+                outputDucking.end()
                 status = "No se pudo iniciar: " + error.localizedDescription
                 setPhase(.idle)
             }
@@ -163,6 +172,7 @@ final class DictationController: ObservableObject {
         guard phase == .recording else { return }
         timer?.invalidate(); timer = nil
         let recording = capture.stop(), destination = target
+        outputDucking.end()
         if soundEnabled { sound.play(.stop) }
         target = nil
         let sourceLanguage = activeSource, requestedOutput = activeOutput
@@ -243,6 +253,7 @@ final class DictationController: ObservableObject {
         activeSuggestion = nil
         timer?.invalidate(); timer = nil
         if phase == .recording { _ = capture.stop(); if soundEnabled { sound.play(.stop) } }
+        outputDucking.end()
         overlayResult = nil; overlayHasText = false
         target = nil
         status = "Dictado cancelado"
