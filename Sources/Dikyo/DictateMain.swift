@@ -83,6 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Atajos", systemImage: "keyboard") }
                 VocabularySettingsView(store: controller.vocabulary)
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
+                AudioSettingsView(controller: controller)
+                    .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window
