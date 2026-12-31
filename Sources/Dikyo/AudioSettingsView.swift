@@ -5,6 +5,9 @@ struct AudioSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Micrófono") {
+                MicrophoneSettingsView(preview: controller.microphones, dictationIdle: controller.phase == .idle)
+            }
             Section("Durante el dictado") {
                 Toggle("Reducir el volumen de otras aplicaciones", isOn: $controller.duckAudio)
                 Picker("Conservar volumen", selection: $controller.duckFraction) {

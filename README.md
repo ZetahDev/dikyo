@@ -98,3 +98,9 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 - Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
 
 El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.
+
+### Control de micrófono
+
+En macOS, abre Configuración → Audio. Selecciona la entrada del sistema (se resuelve al iniciar cada dictado) o un dispositivo específico, que se recuerda por su identificador estable. Si se desconecta, Dikyo conserva la selección y solicita que lo reconectes o elijas otro, sin cambiar automáticamente a otro micrófono.
+
+**Probar micrófono** muestra el nivel RMS de la entrada durante un máximo de 30 segundos. Esta prueba se inicia exclusivamente con el botón, no guarda, transcribe ni reproduce audio, y no cambia el volumen del micrófono ni del sistema. Se detiene al cerrar la configuración o comenzar un dictado. La lista de entradas se actualiza periódicamente cuando la configuración está visible.
