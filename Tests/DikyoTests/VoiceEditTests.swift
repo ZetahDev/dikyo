@@ -46,6 +46,21 @@ final class VoiceEditTests: XCTestCase {
         let b = SelectedTextSnapshot(text: "hola", range: NSRange(location: 6, length: 4))
         XCTAssertNotEqual(a,b)
     }
+    @MainActor func testClearDiscardsPendingEditAndNotifiesOverlay() {
+        let controller = DictationController(resources: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let selection = SelectedTextSnapshot(text: "hola mundo", range: NSRange(location: 0, length: 10))
+        controller.presentEditPreview(.init(target: .init(pid: 0, element: nil), selection: selection, result: "Hola"))
+        XCTAssertNotNil(controller.editPreview)
+        XCTAssertEqual(controller.lastText, "Hola")
+        var notified = false
+        controller.onPhaseChange = { phase in notified = phase == .idle }
+        controller.clear()
+        XCTAssertNil(controller.editPreview)
+        XCTAssertEqual(controller.lastText, "")
+        XCTAssertTrue(notified)
+        controller.applyEdit()
+        XCTAssertEqual(controller.phase, .idle)
+    }
     @MainActor func testExistingShortcutsMigrateWithoutReset() {
         let defaults = UserDefaults(suiteName: "VoiceEdit."+UUID().uuidString)!
         let original = ShortcutBinding.defaults().filter { $0.mode != .edit }

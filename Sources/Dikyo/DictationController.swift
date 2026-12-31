@@ -241,8 +241,7 @@ final class DictationController: ObservableObject {
                             status = "El modelo no propuso cambios."
                             captureInterrupted = true
                         } else {
-                            editPreview = EditPreview(target: destination, selection: selection, result: result)
-                            status = "Revisa el resultado antes de reemplazar."
+                            presentEditPreview(EditPreview(target: destination, selection: selection, result: result))
                         }
                         setPhase(.idle)
                     } catch {
@@ -354,6 +353,12 @@ final class DictationController: ObservableObject {
         setPhase(.idle)
     }
 
+    func presentEditPreview(_ edit: EditPreview) {
+        editPreview = edit
+        lastText = edit.result
+        status = "Revisa el resultado antes de reemplazar."
+    }
+
     func applyEdit() {
         guard phase == .idle, let edit = editPreview else { return }
         editPreview = nil
@@ -391,8 +396,10 @@ final class DictationController: ObservableObject {
     func copy() {
         guard !lastText.isEmpty else { return }
         InsertionTarget.copy(lastText)
+        let usedEditPreview = editPreview != nil
         editPreview = nil
         status = "Copiado al portapapeles"
+        if usedEditPreview && phase == .idle { onPhaseChange?(.idle) }
     }
 
     func resolveSuggestion(_ suggestion: CorrectionSuggestion, accept: Bool) {
@@ -402,5 +409,13 @@ final class DictationController: ObservableObject {
         onPhaseChange?(phase)
     }
 
-    func clear() { lastText = ""; overlayHasText = false; overlayResult = nil; captureInterrupted = false; status = "Listo para dictar" }
+    func clear() {
+        editPreview = nil
+        lastText = ""
+        overlayHasText = false
+        overlayResult = nil
+        captureInterrupted = false
+        status = "Listo para dictar"
+        if phase == .idle { onPhaseChange?(.idle) }
+    }
 }
