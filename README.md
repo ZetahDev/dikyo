@@ -110,6 +110,12 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 
 El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.
 
+### Control de micrófono
+
+En macOS, abre Configuración → Audio. Selecciona la entrada del sistema (se resuelve al iniciar cada dictado) o un dispositivo específico, que se recuerda por su identificador estable. Si se desconecta, Dikyo conserva la selección y solicita que lo reconectes o elijas otro, sin cambiar automáticamente a otro micrófono.
+
+**Probar micrófono** muestra el nivel RMS de la entrada durante un máximo de 30 segundos. Esta prueba se inicia exclusivamente con el botón, no guarda, transcribe ni reproduce audio, y no cambia el volumen del micrófono ni del sistema. Se detiene al cerrar o salir de la configuración o comenzar un dictado. Si la ventana de permiso del sistema interrumpe la prueba, vuelve a pulsar Probar después de concederlo. La lista de entradas se actualiza periódicamente cuando la configuración está visible.
+
 ### Pulido opcional del texto
 
 En Configuración → Redacción, elige sin cambios (valor inicial), limpieza ligera sin modelo o pulido mediante Ollama instalado en el equipo. La limpieza ligera es conservadora: solo elimina muletillas iniciales reconocibles. El modo Ollama requiere que su API local indique explícitamente que la nube está desactivada (consulta la [configuración sin nube](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)). Dikyo utiliza únicamente `127.0.0.1:11434`, verifica los modelos descargados y excluye los remotos; no instala Ollama, no descarga modelos, no utiliza credenciales ni envía audio. Si el modelo no está disponible, cambia números o devuelve un resultado inválido, conserva el dictado original. Una IA puede interpretar mal otros términos: revisa el texto antes de enviarlo. La traducción explícita no se pule automáticamente.

@@ -12,7 +12,12 @@
    <TextBlock Text="Idioma de dictado" Margin="0,18,0,4"/>
    <ComboBox x:Name="LanguageBox" SelectionChanged="SettingsChanged" Height="30"/>
    <TextBlock Text="Micrófono" Margin="0,12,0,4"/>
-   <ComboBox x:Name="MicrophoneBox" SelectionChanged="SettingsChanged" Height="30"/>
+   <ComboBox x:Name="MicrophoneBox" SelectionChanged="MicrophoneChanged" Height="30"/>
+   <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
+    <Button x:Name="MicrophonePreviewButton" Content="Probar micrófono" Width="145" Height="29" Click="ToggleMicrophonePreview"/>
+    <ProgressBar x:Name="MicrophoneLevel" Margin="10,0,0,0" Width="180" Height="14" Minimum="0" Maximum="1" AutomationProperties.Name="Nivel de entrada"/>
+   </StackPanel>
+   <TextBlock x:Name="MicrophoneMessage" Text="Prueba de hasta 30 segundos; no se guarda ni transcribe audio." TextWrapping="Wrap" Foreground="#546174"/>
    <TextBlock Text="Atajo global de dictado" Margin="0,12,0,4"/>
    <StackPanel Orientation="Horizontal">
     <TextBox x:Name="HotkeyBox" Width="225" Height="30" IsReadOnly="True" VerticalContentAlignment="Center"

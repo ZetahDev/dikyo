@@ -12,7 +12,7 @@ public sealed record VocabularyEntry(string SpokenForm, string Spelling);
 public sealed class UserSettings
 {
     public string Language { get; set; } = "es";
-    public int Microphone { get; set; }
+    public string MicrophoneDeviceId { get; set; } = "";
     public bool AutoInsert { get; set; } = true;
     public bool Sound { get; set; } = true;
     public string PolishMode { get; set; } = "off";

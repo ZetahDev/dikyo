@@ -75,6 +75,7 @@ final class DictationController: ObservableObject {
     private var activeSource: DictationLanguage = .spanish
     private var activeAutoInsert = true
     var onPhaseChange: ((Phase) -> Void)?
+    let microphones = MicrophonePreview()
     private let capture = AudioCapture()
     private let recognizer: Recognizer
     private var target: InsertionTarget?
@@ -152,6 +153,7 @@ final class DictationController: ObservableObject {
 
     func start(mode requestedMode: DictationMode = .dictate) {
         guard phase == .idle, !recoveringVolume else { return }
+        microphones.stop(message: "Prueba detenida para dictar.")
         correctionObserver.stop()
         activeSuggestion = nil
         mode = requestedMode
@@ -177,7 +179,7 @@ final class DictationController: ObservableObject {
             }
             do {
                 if duckAudio { outputDucking.begin(fraction: Float(duckFraction)) }
-                try capture.start()
+                try capture.start(device: microphones.selection)
                 target = originalTarget
                 elapsed = 0; startedAt = Date()
                 status = mode == .translate ? "Traducir a \(activeOutput.title)" : "Escuchando…"
@@ -312,6 +314,7 @@ final class DictationController: ObservableObject {
     }
 
     func cancel() {
+        microphones.stop()
         cleanUpCapture(interrupted: false)
     }
 

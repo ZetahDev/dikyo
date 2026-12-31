@@ -114,11 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
+        if let window = notification.object as? NSWindow, window === settingsWindow {
+            shortcuts.cancel()
+            controller.microphones.stop(message: "Prueba detenida al salir de Configuración. Pulsa Probar para intentarlo de nuevo.")
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
+        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel(); controller.microphones.stop() }
     }
 
     private func updateIcon(_ phase: DictationController.Phase) {

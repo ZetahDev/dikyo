@@ -47,6 +47,12 @@ Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por 
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
 
+### Control de micrófono
+
+En Configuración, selecciona la entrada predeterminada del sistema o un micrófono explícito. La selección se guarda por su identificador de punto de conexión, no por su índice temporal. La lista se actualiza mientras la ventana es visible. Si un micrófono explícito se desconecta, reconéctalo o selecciona otro; no se utiliza automáticamente una entrada diferente. Las preferencias de versiones anteriores guardadas únicamente como índice se sustituyen de forma segura por el valor predeterminado del sistema.
+
+**Probar micrófono** permite verificar el nivel RMS durante un máximo de 30 segundos, sin guardar ni transcribir audio, ni reproducirlo o cambiar ningún volumen. La prueba se detiene al cerrar o esconder la configuración. Detén la prueba para comenzar a dictar.
+
 El pulido opcional ofrece texto sin cambios, limpieza ligera o un modelo descargado en Ollama con nube desactivada. No instala modelos. Si falla, conserva el original; revisa los resultados antes de enviarlos.
 
 Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.

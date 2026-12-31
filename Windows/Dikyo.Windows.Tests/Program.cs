@@ -149,6 +149,25 @@ Require(watching.MissingFrames(now+3*Stopwatch.Frequency),"missing PCM watchdog"
 watching.ReceivedFrames(now+3*Stopwatch.Frequency);
 Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers renew watchdog");
 
+Require(MicrophoneMeter.Level(0,100)==0,"meter silence");
+Require(Math.Abs(MicrophoneMeter.Level(1,100)-2.0/3)<0.00001,"meter calibrated RMS");
+Require(MicrophoneMeter.Level(100,100)==1 && MicrophoneMeter.Level(10000,100)==1,"meter clipping bounded");
+Require(MicrophoneMeter.Level(double.NaN,100)==0 && MicrophoneMeter.Level(1,0)==0,"meter invalid input");
+Require(MicrophoneDevices.Resolve("",[])==-1,"system default uses mapper");
+var movedMic=new MicrophoneDevice("usb-a","USB Mic",12);
+var otherMic=new MicrophoneDevice("usb-b","USB Mic",8);
+Require(MicrophoneDevices.Resolve("usb-a",[otherMic,movedMic])==12,"stable endpoint selection after reordering");
+bool missingRejected=false;
+try { MicrophoneDevices.Resolve("usb-a",[otherMic]); }
+catch(InvalidOperationException) { missingRejected=true; }
+Require(missingRejected,"missing explicit microphone does not silently fall back");
+Require(MicrophonePreviewPolicy.MayStart(MicrophonePreviewState.Idle,true),"preview starts when idle");
+Require(!MicrophonePreviewPolicy.MayStart(MicrophonePreviewState.Idle,false),"no preview during dictation");
+Require(!MicrophonePreviewPolicy.MayStart(MicrophonePreviewState.Listening,true) &&
+        !MicrophonePreviewPolicy.MayStart(MicrophonePreviewState.Stopping,true),"no overlapping previews");
+Require(!MicrophonePreviewPolicy.Expired(TimeSpan.FromSeconds(29.9)) &&
+        MicrophonePreviewPolicy.Expired(TimeSpan.FromSeconds(30)),"preview timeout bounded");
+
 Require(!HistoryPrivacy.PermitsTransformation("Mi contraseña es una palabra","Una palabra"),"polishing cannot remove history privacy exclusion");
 Require(!HistoryPrivacy.PermitsTransformation("Una palabra","Mi contraseña es una palabra"),"polishing output privacy checked");
 Require(HistoryPrivacy.PermitsTransformation("eh, hola","Hola"),"ordinary transformation may be recorded");
