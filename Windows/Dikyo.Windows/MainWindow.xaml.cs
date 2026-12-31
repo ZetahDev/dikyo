@@ -224,19 +224,66 @@ public partial class MainWindow : Window
     private void Accept()
     {
         if(pending is null)return;
-        SaveEntry(pending); pending=null; overlay.Hide();
+        if(SaveEntry(pending)) {pending=null; overlay.Hide();}
     }
-    private void SaveEntry(VocabularyEntry entry)
+    private bool SaveEntry(VocabularyEntry entry)
     {
-        settings.Vocabulary.RemoveAll(e=>e.SpokenForm.Equals(entry.SpokenForm,StringComparison.OrdinalIgnoreCase));
-        settings.Vocabulary.Add(entry); Save(); UpdateVocabulary();
+        try
+        {
+            var rule=PortableDictionary.ValidateRule(entry.SpokenForm,entry.Spelling);
+            var updated=settings.Vocabulary.Where(e=>PortableDictionary.Key(e.SpokenForm)!=PortableDictionary.Key(rule.SpokenForm)).ToList();
+            if(updated.Count>=PortableDictionary.MaximumEntries) throw new InvalidDataException("El diccionario admite hasta 500 entradas.");
+            updated.Add(rule);
+            PersistVocabulary(updated);
+            DictionaryStatus.Text="Palabra guardada.";
+            return true;
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se guardó: "+ex.Message; return false; }
     }
+
+    private void PersistVocabulary(System.Collections.Generic.List<VocabularyEntry> entries)
+    {
+        var original=settings.Vocabulary;
+        settings.Vocabulary=entries;
+        try { settings.Save(); }
+        catch { settings.Vocabulary=original; throw; }
+        UpdateVocabulary();
+    }
+
     private void AddVocabulary(object sender,RoutedEventArgs e)
     {
-        var spoken=SpokenBox.Text.Trim(); var spelling=SpellingBox.Text.Trim();
-        if(spoken.Length<1||spelling.Length<1)return;
-        SaveEntry(new(spoken,spelling)); SpokenBox.Clear(); SpellingBox.Clear();
+        var spelling=SpellingBox.Text;
+        var spoken=string.IsNullOrWhiteSpace(SpokenBox.Text)?spelling:SpokenBox.Text;
+        if(SaveEntry(new(spoken,spelling))) { SpokenBox.Clear(); SpellingBox.Clear(); }
     }
+
+    private void ImportDictionary(object sender,RoutedEventArgs e)
+    {
+        if(recording||busy||capturing) return;
+        var picker=new Microsoft.Win32.OpenFileDialog { Title="Importar diccionario Dikyo", Filter="Diccionario JSON (*.json)|*.json", Multiselect=false };
+        if(picker.ShowDialog(this)!=true || recording||busy||capturing) return;
+        try
+        {
+            var plan=PortableDictionary.Merge(PortableDictionary.Read(picker.FileName),settings.Vocabulary);
+            PersistVocabulary(plan.Entries);
+            DictionaryStatus.Text=$"Importadas: {plan.Added}. Existentes conservadas: {plan.Skipped}.";
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se importó: "+ex.Message; }
+    }
+
+    private void ExportDictionary(object sender,RoutedEventArgs e)
+    {
+        if(recording||busy||capturing) return;
+        var picker=new Microsoft.Win32.SaveFileDialog { Title="Exportar diccionario Dikyo", Filter="Diccionario JSON (*.json)|*.json", FileName="dikyo-dictionary.json", DefaultExt=".json", AddExtension=true, OverwritePrompt=true };
+        if(picker.ShowDialog(this)!=true || recording||busy||capturing) return;
+        try
+        {
+            PortableDictionary.Write(picker.FileName,settings.Vocabulary);
+            DictionaryStatus.Text=$"Diccionario exportado ({settings.Vocabulary.Count} entradas).";
+        }
+        catch(Exception ex) { DictionaryStatus.Text="No se exportó: "+ex.Message; }
+    }
+
     private void RemoveVocabulary(object sender,RoutedEventArgs e)
     {
         if(VocabularyList.SelectedItem is not Row row)return;

@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct VocabularySettingsView: View {
     @ObservedObject var store: VocabularyStore
@@ -64,6 +66,16 @@ struct VocabularySettingsView: View {
                     Spacer()
                     Text("\(store.entries.count)").foregroundStyle(.secondary).font(.caption)
                 }
+                HStack {
+                    Button { importDictionary() } label: {
+                        Label("Importar", systemImage: "square.and.arrow.down")
+                    }
+                    Button { exportDictionary() } label: {
+                        Label("Exportar", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Text("Archivo JSON compatible con Windows. La importación conserva tus palabras existentes; no incluye audio, historial ni ajustes.")
+                    .font(.caption).foregroundStyle(.secondary)
                 TextField("Buscar palabra", text: $search).textFieldStyle(.roundedBorder)
                 if filtered.isEmpty {
                     Text(store.entries.isEmpty ? "Todavía no hay palabras guardadas." : "Sin resultados.")
@@ -92,4 +104,26 @@ struct VocabularySettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }.frame(minWidth: 470, minHeight: 360)
     }
+
+    private func importDictionary() {
+        let panel = NSOpenPanel()
+        panel.title = "Importar diccionario Dikyo"
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            store.importDictionary(from: url)
+        }
+    }
+
+    private func exportDictionary() {
+        let panel = NSSavePanel()
+        panel.title = "Exportar diccionario Dikyo"
+        panel.nameFieldStringValue = "dikyo-dictionary.json"
+        panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url {
+            store.exportDictionary(to: url)
+        }
+    }
+
 }
