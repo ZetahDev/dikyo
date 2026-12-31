@@ -90,7 +90,7 @@ final class HistoryStore: ObservableObject {
 
     private func bounded(_ input: [HistoryEntry]) -> [HistoryEntry] {
         let cutoff = now().addingTimeInterval(-Double(retentionDays) * 86_400)
-        var next = Array(input.filter { $0.date >= cutoff && HistoryPrivacy.permits($0.text) }
+        var next = Array(input.filter { $0.date >= cutoff }
             .sorted { $0.date > $1.date }.prefix(Self.maxCount))
         let encoder = JSONEncoder()
         while let data = try? encoder.encode(next), data.count > Self.maxBytes, !next.isEmpty {
@@ -116,7 +116,9 @@ final class HistoryStore: ObservableObject {
             guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= Self.maxBytes else {
                 throw CocoaError(.fileReadTooLarge)
             }
-            entries = try JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: file))
+            let loaded = try JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: file))
+            entries = loaded.filter { HistoryPrivacy.permits($0.text) }
+            if entries != loaded { persist(entries) }
         } catch {
             // An invalid history is not loaded, and is removed rather than kept indefinitely.
             clear()

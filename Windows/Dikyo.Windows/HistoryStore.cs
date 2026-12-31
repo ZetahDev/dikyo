@@ -85,7 +85,7 @@ internal sealed class HistoryStore
     private List<HistoryEntry> Bounded(IEnumerable<HistoryEntry> source)
     {
         var cutoff=now().AddDays(-RetentionDays);
-        var next=source.Where(e=>e.Date>=cutoff && HistoryPrivacy.Permits(e.Text)).OrderByDescending(e=>e.Date)
+        var next=source.Where(e=>e.Date>=cutoff).OrderByDescending(e=>e.Date)
             .Take(MaxCount).ToList();
         while(next.Count>0 && JsonSerializer.SerializeToUtf8Bytes(next).Length>MaxBytes) next.RemoveAt(next.Count-1);
         return next;
@@ -110,7 +110,9 @@ internal sealed class HistoryStore
             if(new FileInfo(file).Length>MaxBytes) throw new IOException();
             entries=JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllBytes(file))??[];
             // Corrupt or malicious null rows are not usable.
-            entries=entries.Where(e=>e is not null).ToList();
+            var sanitized=entries.Where(e=>e is not null && HistoryPrivacy.Permits(e.Text)).ToList();
+            if(sanitized.Count!=entries.Count) Persist(sanitized);
+            else entries=sanitized;
         }
         catch(Exception ex) when(ex is IOException or JsonException or UnauthorizedAccessException)
         {
