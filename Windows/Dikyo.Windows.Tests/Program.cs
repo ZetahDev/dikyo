@@ -98,8 +98,9 @@ using(var doc=System.Text.Json.JsonDocument.Parse(portableBytes))
     Require(doc.RootElement.GetProperty("entries").EnumerateArray().All(e=>e.EnumerateObject().Select(p=>p.Name).ToHashSet().SetEquals(new[]{"spokenForm","spelling"})),"dictionary exports only rule fields");
 }
 Require(PortableDictionary.Merge(portable,merged.Entries).Added==0,"repeated imports are idempotent");
-foreach(var name in new[]{"dictionary-duplicate.json","dictionary-invalid-version.json","dictionary-invalid-entry.json"})
+foreach(var name in new[]{"dictionary-duplicate.json","dictionary-duplicate-greek.json","dictionary-invalid-version.json","dictionary-invalid-entry.json"})
     Require(RejectsDictionary(()=>PortableDictionary.Decode(DictionaryFixture(name))),"reject invalid fixture: "+name);
+Require(PortableDictionary.Key("ᾀ")==PortableDictionary.Key("ᾈ")&&PortableDictionary.Key("ᾀ")=="ᾈ"&&PortableDictionary.Key("ß")=="ß","pinned simple Unicode uppercase alias equality");
 Require(RejectsDictionary(()=>PortableDictionary.Decode(new byte[PortableDictionary.MaximumBytes+1])),"reject oversized dictionary");
 Require(RejectsDictionary(()=>PortableDictionary.ValidateRule("hola",new string('a',65))),"reject overlong terms");
 Require(RejectsDictionary(()=>PortableDictionary.ValidateRule("hola","hola\u2028mundo")),"reject Unicode line separators");

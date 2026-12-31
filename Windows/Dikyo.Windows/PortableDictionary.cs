@@ -20,7 +20,7 @@ internal static class PortableDictionary
     {
         var result = new StringBuilder();
         foreach (var rune in term.Normalize(NormalizationForm.FormC).EnumerateRunes())
-            result.Append(Rune.ToUpperInvariant(rune).ToString());
+            result.Append(DictionaryUnicodeCase.Uppercase(rune).ToString());
         return result.ToString().Normalize(NormalizationForm.FormC);
     }
 

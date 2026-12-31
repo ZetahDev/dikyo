@@ -43,10 +43,7 @@ enum PortableDictionary {
     /// Accents are intentionally significant.
     static func key(_ value: String) -> String {
         let normalized = value.precomposedStringWithCanonicalMapping
-        let mapped = normalized.unicodeScalars.map { scalar -> String in
-            let upper = String(scalar).uppercased()
-            return upper.unicodeScalars.count == 1 ? upper : String(scalar)
-        }.joined()
+        let mapped = normalized.unicodeScalars.map { String(DictionaryUnicodeCase.uppercase($0)) }.joined()
         return mapped.precomposedStringWithCanonicalMapping
     }
 

@@ -35,9 +35,12 @@ final class PortableDictionaryTests: XCTestCase {
     }
 
     func testRejectsInvalidSharedFixtures() throws {
-        for name in ["dictionary-duplicate.json", "dictionary-invalid-version.json", "dictionary-invalid-entry.json"] {
+        for name in ["dictionary-duplicate.json", "dictionary-duplicate-greek.json", "dictionary-invalid-version.json", "dictionary-invalid-entry.json"] {
             XCTAssertThrowsError(try PortableDictionary.decode(fixture(name)), name)
         }
+        XCTAssertEqual(PortableDictionary.key("ᾀ"), PortableDictionary.key("ᾈ"))
+        XCTAssertEqual(PortableDictionary.key("ᾀ"), "ᾈ")
+        XCTAssertEqual(PortableDictionary.key("ß"), "ß")
         XCTAssertThrowsError(try PortableDictionary.decode(Data("{".utf8)))
         XCTAssertThrowsError(try PortableDictionary.decode(Data(count: PortableDictionary.maximumBytes + 1)))
         XCTAssertThrowsError(try PortableDictionary.validatedRule(spokenForm: "hola", spelling: String(repeating: "a", count: 65)))
