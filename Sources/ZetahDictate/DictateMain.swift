@@ -2,6 +2,7 @@ import Carbon
 import AppKit
 import SwiftUI
 import Foundation
+import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -27,7 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey = HotKey { [weak self] in
             Task { @MainActor in self?.controller.toggle() }
         }
-        controller.shortcutAvailable = hotKey?.register() == noErr
+        let shortcutStatus = hotKey?.register() ?? OSStatus(-1)
+        controller.shortcutAvailable = shortcutStatus == noErr
+        Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; shortcut registration status: \(shortcutStatus, privacy: .public)")
         activityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.controller.refreshPermissions() }
         }
@@ -36,6 +39,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(true, forKey: "didShowWelcome")
             DispatchQueue.main.async { [weak self] in self?.togglePopover() }
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !popover.isShown { togglePopover() }
+        return false
     }
 
     @objc private func togglePopover() {

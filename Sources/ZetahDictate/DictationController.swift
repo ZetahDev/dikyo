@@ -47,7 +47,7 @@ final class DictationController: ObservableObject {
     init(resources: URL) { recognizer = Recognizer(resources: resources) }
 
     func warm() {
-        Task { 
+        Task {
             do { try await recognizer.warm() }
             catch { if phase == .idle { status = error.localizedDescription } }
         }
