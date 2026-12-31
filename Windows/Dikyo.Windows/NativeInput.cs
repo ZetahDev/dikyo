@@ -8,38 +8,63 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Interop;
+using System.Windows.Threading;
 
 namespace Dikyo.Windows;
 
 internal sealed class HotKey : IDisposable
 {
     public const int Message = 0x0312;
-    private const int Id = 0x4449;
     private const int EscapeId = 0x444A;
     private readonly IntPtr hwnd;
     private readonly HwndSource source;
-    private readonly Action callback;
-    private readonly Action cancel;
-    private bool registered, escapeRegistered;
-    public HotKey(Window window, Action callback, Action cancel)
+    private readonly Action<ShortcutAction> callback;
+    private readonly Func<ShortcutBehavior> behavior;
+    private readonly Func<bool> canBegin;
+    private readonly Action cancel, suspend;
+    private readonly ShortcutGesture gesture = new();
+    private readonly DispatcherTimer releaseTimer;
+    private bool registered, escapeRegistered, sessionRegistered;
+    private int id = 0x444B;
+    private uint keyCode;
+
+    public HotKey(Window window, Action<ShortcutAction> callback, Func<ShortcutBehavior> behavior,
+                  Func<bool> canBegin, Action cancel, Action suspend)
     {
         hwnd = new WindowInteropHelper(window).EnsureHandle();
         source = HwndSource.FromHwnd(hwnd)!;
-        source.AddHook(WndProc);
         this.callback = callback;
+        this.behavior = behavior;
+        this.canBegin = canBegin;
         this.cancel = cancel;
+        this.suspend = suspend;
+        releaseTimer = new DispatcherTimer(DispatcherPriority.Input, window.Dispatcher)
+        { Interval = TimeSpan.FromMilliseconds(30) };
+        releaseTimer.Tick += (_, _) => PollRelease();
+        source.AddHook(WndProc);
+        sessionRegistered = WTSRegisterSessionNotification(hwnd, 0);
     }
 
-    public bool Register(uint modifiers, uint keyCode)
+    public bool Register(uint modifiers, uint code)
     {
         Unregister();
-        registered = RegisterHotKey(hwnd, Id, modifiers | 0x4000, keyCode);
+        // A delayed WM_HOTKEY from the previous binding must not activate a rebind.
+        id = id == 0xBFFF ? 0x444B : id + 1;
+        keyCode = code;
+        registered = RegisterHotKey(hwnd, id, modifiers | 0x4000, code);
+        if (registered && IsPrimaryDown())
+        {
+            gesture.SuppressPress();
+            releaseTimer.Start();
+        }
         return registered;
     }
     public void Unregister()
     {
-        if (registered) UnregisterHotKey(hwnd, Id);
+        if (registered) UnregisterHotKey(hwnd, id);
         registered = false;
+        releaseTimer.Stop();
+        Dispatch(gesture.Reset());
     }
     public bool SetEscapeEnabled(bool enabled)
     {
@@ -49,15 +74,54 @@ internal sealed class HotKey : IDisposable
         escapeRegistered = false;
         return true;
     }
+    public void SessionEnded() => gesture.SessionEnded();
+    public void CancelHold() => Dispatch(gesture.CancelHold());
+
+    // RegisterHotKey sends WM_HOTKEY on key-down only. The high bit of
+    // GetAsyncKeyState checks the configured primary key, only during its press.
+    // We neither install a keyboard hook nor observe unrelated key events.
+    private bool IsPrimaryDown() => (GetAsyncKeyState((int)keyCode) & 0x8000) != 0;
+    private void Dispatch(ShortcutAction action) { if (action != ShortcutAction.None) callback(action); }
+    private void PollRelease()
+    {
+        Dispatch(gesture.Release(IsPrimaryDown()));
+        if (!gesture.Pressed) releaseTimer.Stop();
+    }
     private IntPtr WndProc(IntPtr _, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message == Message && wParam.ToInt32() == Id) { handled = true; callback(); }
-        else if (message == Message && wParam.ToInt32() == EscapeId && escapeRegistered) { handled = true; cancel(); }
+        if (message == Message && registered && wParam.ToInt32() == id)
+        {
+            handled = true;
+            Dispatch(gesture.Press(behavior(), canBegin(), IsPrimaryDown()));
+            if (gesture.Pressed) releaseTimer.Start();
+        }
+        else if (message == Message && wParam.ToInt32() == EscapeId && escapeRegistered)
+        {
+            handled = true; cancel();
+        }
+        // WM_POWERBROADCAST/PBT_APMSUSPEND and WM_WTSSESSION_CHANGE
+        // lock or desktop disconnect: do not transcribe a suspended capture.
+        else if ((message == 0x0218 && wParam.ToInt32() == 4) ||
+                 (message == 0x02B1 && (wParam.ToInt32() is 2 or 4 or 7)))
+        {
+            CancelHold();
+            suspend();
+        }
         return IntPtr.Zero;
     }
-    public void Dispose() { SetEscapeEnabled(false); Unregister(); source.RemoveHook(WndProc); }
+    public void Dispose()
+    {
+        SetEscapeEnabled(false);
+        Unregister();
+        if (sessionRegistered) WTSUnRegisterSessionNotification(hwnd);
+        sessionRegistered = false;
+        source.RemoveHook(WndProc);
+    }
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifier, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr hwnd, uint flags);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
 }
 
 internal enum PasteOutcome { Inserted, Unverified, NoField, FocusChanged, Denied, Disabled }
@@ -109,6 +173,21 @@ internal sealed class InsertionTarget
             return current;
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
+    }
+
+    public bool PermitsHistory()
+    {
+        // Require explicit non-password metadata rather than trusting an
+        // editor whose provider does not implement the IsPassword property.
+        try
+        {
+            var current=Current();
+            if(current is null || current.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true) is not bool password || password) return false;
+            if(current.Current.ControlType!=ControlType.Edit) return false;
+            return new[]{current.Current.Name,current.Current.AutomationId,current.Current.HelpText}
+                .All(label=>string.IsNullOrEmpty(label)||HistoryPrivacy.Permits(label));
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return false; }
     }
 
     private static string? Snapshot(AutomationElement item)

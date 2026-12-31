@@ -1,0 +1,8 @@
+{
+  "format": "dikyo.dictionary",
+  "version": 1,
+  "entries": [
+    { "spokenForm": "ÁRBOL", "spelling": "Árbol" },
+    { "spokenForm": "a\u0301rbol", "spelling": "Otro" }
+  ]
+}

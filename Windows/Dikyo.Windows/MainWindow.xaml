@@ -12,14 +12,24 @@
    <TextBlock Text="Idioma de dictado" Margin="0,18,0,4"/>
    <ComboBox x:Name="LanguageBox" SelectionChanged="SettingsChanged" Height="30"/>
    <TextBlock Text="Micrófono" Margin="0,12,0,4"/>
-   <ComboBox x:Name="MicrophoneBox" SelectionChanged="SettingsChanged" Height="30"/>
+   <ComboBox x:Name="MicrophoneBox" SelectionChanged="MicrophoneChanged" Height="30"/>
+   <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
+    <Button x:Name="MicrophonePreviewButton" Content="Probar micrófono" Width="145" Height="29" Click="ToggleMicrophonePreview"/>
+    <ProgressBar x:Name="MicrophoneLevel" Margin="10,0,0,0" Width="180" Height="14" Minimum="0" Maximum="1" AutomationProperties.Name="Nivel de entrada"/>
+   </StackPanel>
+   <TextBlock x:Name="MicrophoneMessage" Text="Prueba de hasta 30 segundos; no se guarda ni transcribe audio." TextWrapping="Wrap" Foreground="#546174"/>
    <TextBlock Text="Atajo global de dictado" Margin="0,12,0,4"/>
    <StackPanel Orientation="Horizontal">
     <TextBox x:Name="HotkeyBox" Width="225" Height="30" IsReadOnly="True" VerticalContentAlignment="Center"
      PreviewKeyDown="HotkeyCapture" LostKeyboardFocus="HotkeyLostFocus" AutomationProperties.Name="Nuevo atajo: pulsa Control, Alt o Windows con una tecla"/>
     <Button Content="Cambiar" Width="90" Margin="8,0,0,0" Click="ChangeHotkey"/>
    </StackPanel>
-   <TextBlock Text="Pulsa el atajo para iniciar o finalizar. Esc cancela la grabación o el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
+   <TextBlock Text="Modo de activación" Margin="0,10,0,4"/>
+   <ComboBox x:Name="ActivationBox" SelectionChanged="SettingsChanged" Height="30" AutomationProperties.Name="Modo de activación">
+    <ComboBoxItem Content="Pulsar para iniciar o finalizar"/>
+    <ComboBoxItem Content="Mantener pulsado para dictar"/>
+   </ComboBox>
+   <TextBlock Text="En modo mantener pulsado, suelta la tecla principal para finalizar. Esc cancela la grabación o el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
    <CheckBox x:Name="AutoInsertBox" Content="Insertar texto en el campo activo" Click="SettingsChanged"/>
    <CheckBox x:Name="SoundBox" Content="Sonidos al iniciar y detener" Click="SettingsChanged" Margin="0,8"/>
    <CheckBox x:Name="DuckAudioBox" Content="Reducir volumen durante el dictado" Click="SettingsChanged"/>
@@ -53,6 +63,12 @@
    <CheckBox x:Name="LearnBox" Content="Sugerir correcciones al diccionario (30 s)" Click="SettingsChanged"/>
    <TextBlock Text="Opcional. Solo observa el fragmento recién insertado; pide confirmación antes de guardar una corrección." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,16"/>
    <TextBlock Text="Diccionario personal" FontWeight="SemiBold" FontSize="15"/>
+   <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+    <Button Content="Importar" Width="90" Click="ImportDictionary"/>
+    <Button Content="Exportar" Width="90" Margin="8,0,0,0" Click="ExportDictionary"/>
+   </StackPanel>
+   <TextBlock Text="Archivo JSON compatible con macOS. Conserva tus palabras existentes; no incluye audio, historial ni ajustes." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,4"/>
+   <TextBlock x:Name="DictionaryStatus" TextWrapping="Wrap"/>
    <ListBox x:Name="VocabularyList" Height="100" Margin="0,8" DisplayMemberPath="Display"/>
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -67,7 +83,8 @@
     <Button Content="Añadir" Width="90" Click="AddVocabulary"/>
     <Button Content="Eliminar" Width="90" Margin="8,0,0,0" Click="RemoveVocabulary"/>
    </StackPanel>
-   <TextBlock Text="El texto se conserva en memoria hasta el próximo dictado. El portapapeles solo cambia cuando pulsas Copiar. Traducción local: pendiente." TextWrapping="Wrap" Foreground="#546174"/>
+   <Button Content="Historial local" Click="OpenHistory" Margin="0,0,0,8" Height="32"/>
+   <TextBlock Text="El texto se conserva en memoria salvo si activas el historial local opcional. El portapapeles solo cambia cuando pulsas Copiar. Traducción local: pendiente." TextWrapping="Wrap" Foreground="#546174"/>
    <Button Content="Cerrar a la bandeja" Click="HideSettings" Margin="0,16,0,0" Height="32"/>
   </StackPanel>
  </ScrollViewer>
