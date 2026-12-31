@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace Dikyo.Windows;
@@ -17,6 +18,13 @@ public partial class MainWindow : Window
 {
     private readonly UserSettings settings = UserSettings.Load();
     private readonly AudioCapture audio = new();
+    private readonly AudioCapture previewAudio = new();
+    private readonly DispatcherTimer microphoneTimer = new() { Interval=TimeSpan.FromMilliseconds(100) };
+    private MicrophonePreviewState previewState;
+    private Guid previewId;
+    private long previewStarted, refreshedAt;
+    private bool refreshingMicrophones, microphoneDisconnected;
+    private Choice[] microphoneChoices=[];
     private readonly OutputDucking output = new();
     private readonly TinyRecognizer recognizer = new(Path.Combine(AppContext.BaseDirectory,"Models"));
     private readonly OverlayWindow overlay = new();
@@ -37,10 +45,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         LanguageBox.ItemsSource=new[]{new Choice("es","Español"),new Choice("en","English"),new Choice("pt","Português"),new Choice("it","Italiano")};
         LanguageBox.DisplayMemberPath="Label"; LanguageBox.SelectedValuePath="Value"; LanguageBox.SelectedValue=settings.Language;
-        var devices=AudioCapture.Devices().Select(d=>new Choice(d.Id.ToString(),d.Name)).ToList();
-        MicrophoneBox.ItemsSource=devices; MicrophoneBox.DisplayMemberPath="Label"; MicrophoneBox.SelectedValuePath="Value";
-        MicrophoneBox.SelectedValue=settings.Microphone.ToString();
-        if (MicrophoneBox.SelectedIndex<0 && devices.Count>0) MicrophoneBox.SelectedIndex=0;
+        MicrophoneBox.DisplayMemberPath="Label"; MicrophoneBox.SelectedValuePath="Value";
+        settings.MicrophoneDeviceId??=MicrophoneDevices.SystemDefault;
+        RefreshMicrophones();
+        microphoneTimer.Tick+=(_,_)=>MicrophoneTick();
+        microphoneTimer.Start();
+        previewAudio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>{
+            if(previewState==MicrophonePreviewState.Listening && previewId==id)
+                _=StopMicrophonePreview("El micrófono dejó de responder. Reconéctalo e intenta de nuevo.");
+        }));
         AutoInsertBox.IsChecked=settings.AutoInsert; SoundBox.IsChecked=settings.Sound; LearnBox.IsChecked=settings.LearnCorrections;
         DuckAudioBox.IsChecked=settings.DuckAudio;
         DuckPercentBox.ItemsSource=new[]{5,15,30,50};
@@ -60,19 +73,19 @@ public partial class MainWindow : Window
             hotkey=new HotKey(this,Toggle,()=>{if(recording) Cancel();});
             if(!hotkey.Register(settings.HotKeyModifiers,settings.HotKeyCode)) StatusText.Text="Atajo ocupado. Cambia la combinación en Configuración.";
         };
-        Deactivated+=(_,_)=>CancelHotkeyCapture();
-        ready=true;
+        Deactivated+=(_,_)=>{ CancelHotkeyCapture(); _=StopMicrophonePreview("Prueba finalizada."); };
+        ready=true; UpdateMicrophoneControls();
         Loaded+=async(_,_)=>{
             try { await Task.Run(recognizer.Warm); if(!recording&&!busy) StatusText.Text="Motor listo. Usa el atajo en cualquier campo editable."; }
             catch(Exception ex) { StatusText.Text=ex.Message; }
         };
     }
 
-    private void ShowSettings() { Show(); WindowState=WindowState.Normal; Activate(); }
-    private void HideSettings(object sender,RoutedEventArgs e) { CancelHotkeyCapture(); Hide(); }
+    private void ShowSettings() { RefreshMicrophones(); Show(); WindowState=WindowState.Normal; Activate(); }
+    private void HideSettings(object sender,RoutedEventArgs e) { CancelHotkeyCapture(); _=StopMicrophonePreview("Prueba finalizada."); Hide(); }
     protected override void OnClosing(CancelEventArgs e)
     {
-        if(!closing) { e.Cancel=true; CancelHotkeyCapture(); Hide(); }
+        if(!closing) { e.Cancel=true; CancelHotkeyCapture(); _=StopMicrophonePreview("Prueba finalizada."); Hide(); }
         base.OnClosing(e);
     }
     private async void Quit()
@@ -80,24 +93,31 @@ public partial class MainWindow : Window
         if(closing)return;
         closing=true;
         Cancel();
-        while(busy) await Task.Delay(50);
-        output.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
+        microphoneTimer.Stop();
+        await StopMicrophonePreview("Prueba finalizada.");
+        while(busy || previewState!=MicrophonePreviewState.Idle) await Task.Delay(50);
+        output.Dispose(); previewAudio.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
         Close(); Application.Current.Shutdown();
     }
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
     private async void Toggle()
     {
         if(closing||busy||capturing) return;
+        if(previewState!=MicrophonePreviewState.Idle)
+        {
+            MicrophoneMessage.Text="Detén la prueba antes de dictar.";
+            return;
+        }
         if(!recording)
         {
             observation?.Cancel(); pending=null; last="";
             target=InsertionTarget.Capture();
             try
             {
-                if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
-                    throw new InvalidOperationException("No hay un micrófono disponible.");
+                RefreshMicrophones();
+                if(microphoneDisconnected) throw new InvalidOperationException("El micrófono seleccionado no está conectado. Elige otro.");
                 if(settings.DuckAudio) output.Begin(Math.Clamp(settings.DuckPercent,5,50)/100f);
-                captureId=audio.Start(id); recording=true; work=new CancellationTokenSource();
+                captureId=audio.Start(settings.MicrophoneDeviceId); recording=true; UpdateMicrophoneControls(); work=new CancellationTokenSource();
                 bool escapeAvailable=hotkey?.SetEscapeEnabled(true)==true;
                 if(settings.Sound) SystemSounds.Asterisk.Play();
                 StatusText.Text="Grabando…"; DictateButton.Content="Detener";
@@ -108,7 +128,7 @@ public partial class MainWindow : Window
             return;
         }
         if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
-        recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
+        recording=false; busy=true; UpdateMicrophoneControls(); hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
@@ -142,7 +162,7 @@ public partial class MainWindow : Window
         }
         catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
         catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message,last.Length==0?null:last,copy:last.Length>0); }
-        finally { busy=false; work?.Cancel(); work?.Dispose(); work=null; }
+        finally { busy=false; UpdateMicrophoneControls(); work?.Cancel(); work?.Dispose(); work=null; }
     }
     private async Task LimitRecordingAsync(CancellationToken token)
     {
@@ -167,7 +187,7 @@ public partial class MainWindow : Window
         {
             recording=false; busy=true; hotkey?.SetEscapeEnabled(false);
             try { await audio.StopAsync(); } catch(Exception) { }
-            finally { output.End(); busy=false; work?.Dispose(); work=null; }
+            finally { output.End(); busy=false; UpdateMicrophoneControls(); work?.Dispose(); work=null; }
             if(settings.Sound) SystemSounds.Beep.Play();
         }
         DictateButton.Content="Dictar"; StatusText.Text="Cancelado."; overlay.Hide();
@@ -187,7 +207,125 @@ public partial class MainWindow : Window
         StatusText.Text=message;
         overlay.Render(message);
         try { await audio.StopAsync(); } catch(Exception) { }
-        finally { busy=false; work?.Dispose(); work=null; }
+        finally { busy=false; UpdateMicrophoneControls(); work?.Dispose(); work=null; }
+    }
+
+    private void RefreshMicrophones()
+    {
+        if(closing) return;
+        try
+        {
+            var devices=MicrophoneDevices.Available();
+            var choices=new[]{new Choice(MicrophoneDevices.SystemDefault,MicrophoneDevices.DefaultLabel)}
+                .Concat(devices.Select(device=>new Choice(device.Id,device.Name))).ToList();
+            bool disconnected=!string.IsNullOrEmpty(settings.MicrophoneDeviceId) &&
+                !devices.Any(d=>d.Id.Equals(settings.MicrophoneDeviceId,StringComparison.OrdinalIgnoreCase));
+            if(disconnected) choices.Add(new Choice(settings.MicrophoneDeviceId,"Micrófono desconectado"));
+            if(!microphoneChoices.SequenceEqual(choices))
+            {
+                refreshingMicrophones=true;
+                try
+                {
+                    microphoneChoices=choices.ToArray();
+                    MicrophoneBox.ItemsSource=microphoneChoices;
+                    MicrophoneBox.SelectedValue=microphoneChoices.FirstOrDefault(c=>c.Value.Equals(settings.MicrophoneDeviceId,StringComparison.OrdinalIgnoreCase))?.Value;
+                }
+                finally { refreshingMicrophones=false; }
+            }
+            if(disconnected)
+            {
+                if(previewState==MicrophonePreviewState.Listening)
+                    _=StopMicrophonePreview("El micrófono seleccionado se desconectó.");
+                else if(!microphoneDisconnected) MicrophoneMessage.Text="El micrófono seleccionado se desconectó. Elige otro o reconéctalo.";
+            }
+            else if(microphoneDisconnected) MicrophoneMessage.Text="Micrófono disponible. Puedes comprobar su nivel.";
+            microphoneDisconnected=disconnected;
+        }
+        catch(Exception)
+        {
+            MicrophoneMessage.Text="No se pudo consultar la lista de micrófonos.";
+        }
+        UpdateMicrophoneControls();
+    }
+
+    private void MicrophoneChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready || refreshingMicrophones || recording || busy || previewState!=MicrophonePreviewState.Idle) return;
+        if(MicrophoneBox.SelectedValue is string selected)
+        {
+            settings.MicrophoneDeviceId=selected;
+            Save();
+            RefreshMicrophones();
+        }
+    }
+
+    private void UpdateMicrophoneControls()
+    {
+        bool available=MicrophonePreviewPolicy.MayStart(previewState,!recording&&!busy&&!closing);
+        MicrophoneBox.IsEnabled=available;
+        MicrophonePreviewButton.IsEnabled=(available&&!microphoneDisconnected)||previewState==MicrophonePreviewState.Listening;
+        MicrophonePreviewButton.Content=previewState switch
+        {
+            MicrophonePreviewState.Listening=>"Detener",
+            MicrophonePreviewState.Stopping=>"Deteniendo…",
+            _=>"Probar micrófono"
+        };
+        DictateButton.IsEnabled=previewState==MicrophonePreviewState.Idle;
+    }
+
+    private async void ToggleMicrophonePreview(object sender,RoutedEventArgs e)
+    {
+        if(previewState==MicrophonePreviewState.Listening)
+        {
+            await StopMicrophonePreview("Prueba finalizada."); return;
+        }
+        if(!MicrophonePreviewPolicy.MayStart(previewState,!recording&&!busy&&!closing)) return;
+        RefreshMicrophones();
+        try
+        {
+            previewId=previewAudio.Start(settings.MicrophoneDeviceId,preview:true);
+            previewStarted=Stopwatch.GetTimestamp();
+            previewState=MicrophonePreviewState.Listening;
+            MicrophoneMessage.Text="Habla normalmente. Solo se calcula el nivel de entrada.";
+        }
+        catch(Exception ex)
+        {
+            MicrophoneMessage.Text="No se pudo abrir el micrófono. Comprueba el acceso en Configuración de privacidad de Windows. "+ex.Message;
+        }
+        UpdateMicrophoneControls();
+    }
+
+    private async Task StopMicrophonePreview(string message)
+    {
+        if(previewState!=MicrophonePreviewState.Listening) return;
+        previewState=MicrophonePreviewState.Stopping;
+        previewId=Guid.Empty;
+        MicrophoneLevel.Value=0;
+        UpdateMicrophoneControls();
+        try { await previewAudio.StopAsync(); }
+        catch(Exception) { }
+        finally
+        {
+            previewState=MicrophonePreviewState.Idle;
+            MicrophoneMessage.Text=message;
+            UpdateMicrophoneControls();
+        }
+    }
+
+    private void MicrophoneTick()
+    {
+        if(closing)return;
+        if(IsVisible && Stopwatch.GetElapsedTime(refreshedAt)>=TimeSpan.FromSeconds(1))
+        {
+            refreshedAt=Stopwatch.GetTimestamp();
+            RefreshMicrophones();
+        }
+        if(previewState!=MicrophonePreviewState.Listening) return;
+        if(previewAudio.HasInterrupted(previewId))
+            _=StopMicrophonePreview("Se perdió la señal del micrófono. Intenta de nuevo.");
+        else if(MicrophonePreviewPolicy.Expired(Stopwatch.GetElapsedTime(previewStarted)))
+            _=StopMicrophonePreview("Prueba finalizada (30 segundos).");
+        else MicrophoneLevel.Value=previewAudio.MeterLevel;
     }
 
     private void Copy()
@@ -247,7 +385,6 @@ public partial class MainWindow : Window
     {
         if(!ready)return;
         settings.Language=LanguageBox.SelectedValue as string??"es";
-        if(MicrophoneBox.SelectedValue is string mic && int.TryParse(mic,out int id)) settings.Microphone=id;
         settings.AutoInsert=AutoInsertBox.IsChecked==true; settings.Sound=SoundBox.IsChecked==true;
         settings.DuckAudio=DuckAudioBox.IsChecked==true;
         if(DuckPercentBox.SelectedItem is int percent) settings.DuckPercent=percent;

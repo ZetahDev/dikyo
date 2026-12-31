@@ -46,3 +46,9 @@ CI runs the native engine on Windows with synthetic Spanish and English speech, 
 Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por defecto se conserva un 15 % del volumen de salida multimedia anterior; puedes cambiarlo o desactivarlo en Configuración. Se restaura al terminar o cancelar, salvo que hayas ajustado el nivel manualmente. No se modifica el micrófono.
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
+
+### Control de micrófono
+
+En Configuración, selecciona la entrada predeterminada del sistema o un micrófono explícito. La selección se guarda por su identificador de punto de conexión, no por su índice temporal. La lista se actualiza mientras la ventana es visible. Si un micrófono explícito se desconecta, reconéctalo o selecciona otro; no se utiliza automáticamente una entrada diferente. Las preferencias de versiones anteriores guardadas únicamente como índice se sustituyen de forma segura por el valor predeterminado del sistema.
+
+**Probar micrófono** permite verificar el nivel RMS durante un máximo de 30 segundos, sin guardar ni transcribir audio, ni reproducirlo o cambiar ningún volumen. La prueba se detiene al cerrar o esconder la configuración. Detén la prueba para comenzar a dictar.
