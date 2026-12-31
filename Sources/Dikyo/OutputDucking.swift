@@ -86,13 +86,11 @@ final class OutputDucking {
                         try journal.save(updated)
                         changes = updated
                     } catch {
-                        // If the new applied level cannot be journaled, undo it now, if still owned.
-                        if let current = access.read(control), abs(current - applied) < 0.0005 {
-                            if access.write(original, to: control) {
-                                changes.removeLast()
-                                try? journal.save(changes)
-                            }
-                        }
+                        // Retain the verified rounded level in memory even if persistence fails.
+                        // Try to undo it, and retry the record if the device cannot restore now.
+                        let remaining = recoverableRemainder([actual])
+                        changes = Array(changes.dropLast()) + remaining
+                        try? journal.save(changes)
                         break
                     }
                 }

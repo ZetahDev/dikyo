@@ -105,13 +105,9 @@ internal sealed class OutputDucking : IDisposable
                 try { journal.Save(actual); active=actual; }
                 catch(Exception)
                 {
-                    // This rounded level could not be journaled: undo it if it is still ours.
-                    if(Math.Abs(candidate.Volume-applied)<0.0005f)
-                    {
-                        candidate.Volume=original;
-                        if(Math.Abs(candidate.Volume-applied)>=0.0005f)
-                        { active=null; journal.Save(null); }
-                    }
+                    // Keep the rounded level in memory; undo it or retry persistence if still owned.
+                    active=RecoverableRemainder(actual);
+                    journal.Save(active);
                 }
             }
         }

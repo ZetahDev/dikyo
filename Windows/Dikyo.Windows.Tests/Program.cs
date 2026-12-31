@@ -119,6 +119,17 @@ try
 }
 finally { Directory.Delete(recoveryDirectory,true); }
 
+var roundedOutput=new FakeOutput(0.8f) { RoundDown=true, FailRestore=true };
+var roundedJournal=new FakeJournal { FailOnSave=2 };
+using(var roundedDucking=new OutputDucking(()=>roundedOutput,_=>roundedOutput,roundedJournal))
+{
+    roundedDucking.Begin(0.15f);
+    Require(Math.Abs(roundedOutput.Volume-0.1f)<0.0001f&&roundedJournal.Record?.Lowered==0.1f,"rounded level retained when journal update and restoration transiently fail");
+    roundedOutput.FailRestore=false;
+    roundedDucking.End();
+    Require(Math.Abs(roundedOutput.Volume-0.8f)<0.0001f&&roundedJournal.Record is null,"rounded level can be restored at normal stop");
+}
+
 var unexpected=new CaptureCompletion();
 var captureFailure=new InvalidOperationException("microphone disconnected");
 Require(unexpected.Complete(captureFailure),"unexpected capture stop is reported");
@@ -141,18 +152,22 @@ sealed class FakeOutput(float volume) : OutputDucking.IOutput
     private float current=volume;
     public string Id { get; set; }="test";
     public bool FailRestore { get; set; }
+    public bool RoundDown { get; set; }
     public Action? BeforeWrite { get; set; }
-    public float Volume { get=>current; set { if(FailRestore&&value>0.15f)throw new IOException(); BeforeWrite?.Invoke(); current=value; } }
+    public float Volume { get=>current; set { if(FailRestore&&value>0.15f)throw new IOException(); BeforeWrite?.Invoke(); current=RoundDown&&value<0.15f?0.1f:value; } }
     public void Dispose() { }
 }
 sealed class FakeJournal : OutputDucking.IJournal
 {
     public OutputDucking.Recovery? Record { get; set; }
     public bool FailNext { get; set; }
+    public int? FailOnSave { get; set; }
+    private int saves;
     public OutputDucking.Recovery? Load()=>Record;
     public void Save(OutputDucking.Recovery? record)
     {
-        if(FailNext) { FailNext=false; throw new IOException(); }
+        saves++;
+        if(FailNext||saves==FailOnSave) { FailNext=false; throw new IOException(); }
         Record=record;
     }
     public void Dispose() { }

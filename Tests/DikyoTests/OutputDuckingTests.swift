@@ -5,9 +5,12 @@ final class OutputDuckingTests: XCTestCase {
     private final class FakeJournal: OutputDucking.Journal {
         var records: [OutputDucking.Recovery] = []
         var failNext = false
+        var failOnSave: Int?
+        var saves = 0
         func load() throws -> [OutputDucking.Recovery] { records }
         func save(_ records: [OutputDucking.Recovery]) throws {
-            if failNext { failNext = false; throw CocoaError(.fileWriteUnknown) }
+            saves += 1
+            if failNext || saves == failOnSave { failNext = false; throw CocoaError(.fileWriteUnknown) }
             self.records = records
         }
     }
@@ -19,6 +22,7 @@ final class OutputDuckingTests: XCTestCase {
         var writes = 0
         var supportsVolume = true
         var failRestore = false
+        var rounding = false
         var beforeWrite: (() -> Void)?
         func outputControls() -> [OutputDucking.Control] { supportsVolume ? [left, right] : [] }
         func read(_ control: OutputDucking.Control) -> Float? { values[control] }
@@ -26,7 +30,7 @@ final class OutputDuckingTests: XCTestCase {
             guard values[control] != nil, !(failRestore && volume > 0.15) else { return false }
             beforeWrite?()
             writes += 1
-            values[control] = volume
+            values[control] = rounding && volume < 0.15 ? 0.1 : volume
             return true
         }
     }
@@ -162,5 +166,21 @@ final class OutputDuckingTests: XCTestCase {
         XCTAssertEqual(try reopened.load(), [rounded])
         try reopened.save([])
         XCTAssertTrue(try reopened.load().isEmpty)
+    }
+    func testRoundedVolumeSurvivesTransientJournalAndRestoreFailure() {
+        let output = FakeOutput()
+        output.values = [output.left: 0.8]
+        output.rounding = true
+        output.failRestore = true
+        let journal = FakeJournal()
+        journal.failOnSave = 2
+        let duck = OutputDucking(access: output, journal: journal)
+        duck.begin(fraction: 0.15)
+        XCTAssertEqual(output.values[output.left], 0.1)
+        XCTAssertEqual(journal.records.first?.lowered, 0.1)
+        output.failRestore = false
+        duck.end()
+        XCTAssertEqual(output.values[output.left], 0.8)
+        XCTAssertTrue(journal.records.isEmpty)
     }
 }
