@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var activityObserver: NSObjectProtocol?
     private var suspendObservers: [NSObjectProtocol] = []
 
+    private var historyTimer: Timer?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: ".assets")
@@ -58,7 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 switch action {
                 case .toggle(let mode), .begin(let mode):
                     if self.popover.isShown { self.popover.performClose(nil) }
-                    if case .begin = action { self.controller.start(mode: mode) }
+                    if case .begin = action {
+                        self.controller.start(mode: mode)
+                        if self.controller.phase == .idle { self.hotKey?.sessionEnded() }
+                    }
                     else { self.controller.toggle(mode: mode) }
                 case .end:
                     if self.controller.phase == .requesting { self.controller.cancel() }
@@ -87,7 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             })
         }
         Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Permission check: accessibility=\(AXIsProcessTrusted(), privacy: .public)")
+        controller.offerVolumeRecovery()
         controller.warm()
+        historyTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.controller.history.prune() }
+        }
         if !UserDefaults.standard.bool(forKey: "didShowWelcome") {
             UserDefaults.standard.set(true, forKey: "didShowWelcome")
             DispatchQueue.main.async { [weak self] in self?.togglePopover() }
@@ -124,6 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .tabItem { Label("Diccionario", systemImage: "text.book.closed") }
                 AudioSettingsView(controller: controller)
                     .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
+                PolishSettingsView(controller: controller)
+                    .tabItem { Label("Redacción", systemImage: "text.alignleft") }
+
+                HistorySettingsView(store: controller.history)
+                    .tabItem { Label("Historial", systemImage: "clock") }
             }.padding(.top, 12))
             window.center()
             settingsWindow = window
@@ -133,11 +147,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
+        if let window = notification.object as? NSWindow, window === settingsWindow {
+            shortcuts.cancel()
+            controller.microphones.stop(message: "Prueba detenida al salir de Configuración. Pulsa Probar para intentarlo de nuevo.")
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel() }
+        if let window = notification.object as? NSWindow, window === settingsWindow { shortcuts.cancel(); controller.microphones.stop() }
     }
 
     private func updateIcon(_ phase: DictationController.Phase) {
@@ -162,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        historyTimer?.invalidate()
         controller.cancel()
         hotKey?.resetPresses()
         for observer in suspendObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }

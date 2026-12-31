@@ -118,7 +118,7 @@ private struct OverlayContent: View {
                 } else if controller.overlayResult == .inserted {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("Texto insertado").font(.subheadline.weight(.semibold))
+                        Text(controller.status).font(.subheadline.weight(.semibold)).lineLimit(2)
                     }.frame(maxWidth: .infinity)
                 } else if controller.overlayHasText {
                     VStack(alignment: .leading, spacing: 8) {

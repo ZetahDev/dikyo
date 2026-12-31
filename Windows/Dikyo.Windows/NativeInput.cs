@@ -175,6 +175,21 @@ internal sealed class InsertionTarget
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }
     }
 
+    public bool PermitsHistory()
+    {
+        // Require explicit non-password metadata rather than trusting an
+        // editor whose provider does not implement the IsPassword property.
+        try
+        {
+            var current=Current();
+            if(current is null || current.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true) is not bool password || password) return false;
+            if(current.Current.ControlType!=ControlType.Edit) return false;
+            return new[]{current.Current.Name,current.Current.AutomationId,current.Current.HelpText}
+                .All(label=>string.IsNullOrEmpty(label)||HistoryPrivacy.Permits(label));
+        }
+        catch(Exception ex) when(ex is ElementNotAvailableException or InvalidOperationException or COMException) { return false; }
+    }
+
     private static string? Snapshot(AutomationElement item)
     {
         try
