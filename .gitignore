@@ -1,0 +1,10 @@
+.build/
+dist/
+.assets/
+Vendor/tinyasr/
+.DS_Store
+*.xcuserstate
+.swiftpm/xcode/xcuserdata/
+.swiftpm/xcode/package.xcworkspace/xcuserdata/
+
+.swiftpm/

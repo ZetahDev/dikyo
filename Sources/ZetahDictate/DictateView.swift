@@ -1,0 +1,134 @@
+import SwiftUI
+import Translation
+
+struct DictateView: View {
+    @ObservedObject var controller: DictationController
+    let onQuit: () -> Void
+    @State private var translationConfig: TranslationSession.Configuration?
+    @State private var translationStatus = ""
+    private var busy: Bool { controller.phase != .idle }
+    private var isRecording: Bool { controller.phase == .recording }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 11) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.indigo.gradient, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Zetah Dictate").font(.headline)
+                    Text("TinyASR · 100% dictado local").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(action: onQuit) { Image(systemName: "power") }
+                    .buttonStyle(.borderless)
+                    .help("Salir")
+                    .accessibilityLabel("Salir de Zetah Dictate")
+            }
+            HStack(spacing: 8) {
+                Circle().fill(isRecording ? Color.red : (busy ? .orange : .green)).frame(width: 8, height: 8)
+                Text(controller.status).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if isRecording {
+                    Text(String(format: "%02d:%02d", controller.elapsed / 60, controller.elapsed % 60)).monospacedDigit().font(.caption)
+                }
+            }
+            .padding(10)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+
+            HStack(spacing: 8) {
+                Button {
+                    controller.toggle()
+                } label: {
+                    Label(isRecording ? "Transcribir" : "Dictar", systemImage: isRecording ? "stop.fill" : "mic.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .tint(isRecording ? .red : .indigo)
+                .disabled(busy && !isRecording)
+                if busy {
+                    Button("Cancelar") { controller.cancel() }.controlSize(.large)
+                }
+            }
+            HStack {
+                Text("Atajo global").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text("⌃ ⌥ Espacio").font(.system(.caption, design: .monospaced)).padding(5)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+            }
+            if !controller.shortcutAvailable {
+                Text("El atajo está ocupado. Puedes dictar desde el botón.").font(.caption).foregroundStyle(.orange)
+            }
+
+            Divider()
+            VStack(alignment: .leading, spacing: 9) {
+                Picker("Hablo en", selection: $controller.language) {
+                    ForEach(DictationLanguage.allCases) { language in Text(language.title).tag(language) }
+                }
+                Picker("Escribir en", selection: $controller.output) {
+                    ForEach(OutputLanguage.allCases) { language in Text(language.title).tag(language) }
+                }
+                if controller.output != .original && controller.output.rawValue != controller.language.rawValue {
+                    if #available(macOS 26.0, *) {
+                        Button("Preparar idiomas sin conexión") {
+                            translationStatus = "Preparando idiomas…"
+                            let source = Locale.Language(identifier: controller.language.rawValue)
+                            let target = Locale.Language(identifier: controller.output.rawValue)
+                            if translationConfig?.source == source, translationConfig?.target == target { translationConfig?.invalidate() }
+                            else { translationConfig = .init(source: source, target: target) }
+                        }.buttonStyle(.link).font(.caption)
+                    }
+                    if !translationStatus.isEmpty { Text(translationStatus).font(.caption).foregroundStyle(.secondary) }
+                }
+                Toggle("Insertar texto automáticamente", isOn: $controller.insertAutomatically)
+                    .font(.subheadline)
+                Text("Solo inserta si sigues en el mismo campo. Nunca envía mensajes por ti.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(busy)
+            if !controller.microphoneGranted || !controller.accessibilityGranted {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Permisos de macOS").font(.caption.bold()).foregroundStyle(.secondary)
+                    if !controller.microphoneGranted {
+                        Button("Permitir micrófono") { controller.requestMicrophone() }.buttonStyle(.link)
+                    }
+                    if !controller.accessibilityGranted {
+                        Button("Permitir inserción de texto") { controller.requestAccessibility() }.buttonStyle(.link)
+                    }
+                    Button("Comprobar permisos") { controller.refreshPermissions() }.buttonStyle(.link)
+                }
+                .disabled(busy)
+            }
+            Divider()
+            HStack {
+                Text("Último dictado").font(.caption.bold()).foregroundStyle(.secondary)
+                Spacer()
+                Button("Copiar") { controller.copy() }.disabled(controller.lastText.isEmpty)
+                Button("Limpiar") { controller.clear() }.disabled(controller.lastText.isEmpty)
+            }
+            ScrollView {
+                Text(controller.lastText.isEmpty ? "Aquí aparecerá tu texto." : controller.lastText)
+                    .font(.body)
+                    .foregroundStyle(controller.lastText.isEmpty ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(height: 99)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            Text("No se guardan grabaciones ni historial en disco.").font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(width: 365)
+        .onAppear { controller.refreshPermissions() }
+        .translationTask(translationConfig) { session in
+            do {
+                try await session.prepareTranslation()
+                translationStatus = "Idiomas preparados."
+            } catch { translationStatus = "No se pudieron preparar los idiomas." }
+        }
+    }
+}
