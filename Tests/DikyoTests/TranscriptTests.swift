@@ -1,5 +1,5 @@
 import XCTest
-@testable import ZetahDictate
+@testable import Dikyo
 
 final class TranscriptTests: XCTestCase {
     func testWordsAndPunctuation() {

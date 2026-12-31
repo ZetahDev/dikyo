@@ -3,15 +3,16 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.zetahdev.ZetahDictate</string>
-    <key>CFBundleName</key><string>Zetah Dictate</string>
-    <key>CFBundleDisplayName</key><string>Zetah Dictate</string>
-    <key>CFBundleExecutable</key><string>ZetahDictate</string>
+    <key>CFBundleName</key><string>Dikyo</string>
+    <key>CFBundleDisplayName</key><string>Dikyo</string>
+    <key>CFBundleExecutable</key><string>Dikyo</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Zetah Dictate usa el micrófono solo cuando inicias un dictado. El audio se transcribe en el Mac.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Dikyo usa el micrófono solo cuando inicias un dictado. El audio se transcribe en el Mac.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

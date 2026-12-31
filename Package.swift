@@ -4,13 +4,13 @@ import Foundation
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let package = Package(
-    name: "ZetahDictate",
+    name: "Dikyo",
     platforms: [.macOS("15.0")],
-    products: [.executable(name: "ZetahDictate", targets: ["ZetahDictate"])],
+    products: [.executable(name: "Dikyo", targets: ["Dikyo"])],
     targets: [
         .systemLibrary(name: "CTinyASR"),
         .executableTarget(
-            name: "ZetahDictate",
+            name: "Dikyo",
             dependencies: ["CTinyASR"],
             linkerSettings: [
                 .unsafeFlags(["-L", root + "/Vendor/tinyasr/target/release", "-ltinyasr"]),
@@ -18,6 +18,6 @@ let package = Package(
                 .linkedFramework("Carbon"), .linkedFramework("ApplicationServices")
             ]
         ),
-        .testTarget(name: "ZetahDictateTests", dependencies: ["ZetahDictate"])
+        .testTarget(name: "DikyoTests", dependencies: ["Dikyo"])
     ]
 )

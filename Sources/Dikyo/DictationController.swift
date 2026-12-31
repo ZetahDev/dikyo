@@ -77,7 +77,7 @@ final class DictationController: ObservableObject {
     func requestAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         accessibilityGranted = AXIsProcessTrustedWithOptions(opts)
-        if !accessibilityGranted { status = "Autoriza Zetah Dictate en Accesibilidad." }
+        if !accessibilityGranted { status = "Autoriza Dikyo en Accesibilidad." }
     }
 
     func requestMicrophone() {

@@ -1,10 +1,15 @@
-# Zetah Dictate
+<p align="center">
+  <img src="Resources/Brand/DikyoIcon.svg" width="116" alt="Dikyo — logo de ondas de voz y letra D">
+</p>
+
+<h1 align="center">Dikyo</h1>
+<p align="center"><strong>Speak. Type. Translate.</strong></p>
 
 Aplicación de macOS en Swift y SwiftUI para dictar en cualquier aplicación con un atajo global. Usa el motor TinyASR oficial de Telegram (Rust, enlazado de manera estática a través de su API C). No depende de Typeless ni de una API de transcripción.
 
 ## Uso
 
-1. Abre **Zetah Dictate** desde Aplicaciones. La onda de sonido aparece en la barra de menú.
+1. Abre **Dikyo** desde Aplicaciones. La onda de sonido aparece en la barra de menú.
 2. Autoriza el micrófono; para insertar texto permite Accesibilidad. No se necesita permiso de monitorización de entradas.
 3. Haz clic en el campo de texto donde quieres dictar.
 4. Pulsa **Control + Opción + Espacio**, habla y vuelve a pulsarlo para transcribir. También puedes iniciar, detener o cancelar desde la aplicación. La barra flotante inferior informa la fase de grabación o procesamiento sin quitar el foco y permite cancelar o finalizar. Los sonidos de inicio y fin se pueden desactivar.
@@ -28,11 +33,11 @@ Requisitos: macOS 15+, Xcode/Command Line Tools, Swift 5.10+ y Rust (Cargo). Tra
 ```sh
 ./Scripts/bootstrap.sh       # revisión fija, descarga solo tres archivos y comprueba SHA-256
 swift test -c release
-./Scripts/build-app.sh       # genera dist/Zetah Dictate.app y firma ad hoc
-open "dist/Zetah Dictate.app"
+./Scripts/build-app.sh       # genera dist/Dikyo.app y firma ad hoc
+open "dist/Dikyo.app"
 ```
 
-Abre `Package.swift` en Xcode después del bootstrap. La firma es ad hoc por defecto. Para las builds locales de desarrollo usa `SIGNING_IDENTITY=<identidad local de codesign> ./Scripts/build-app.sh` con una identidad Apple Development existente, a fin de conservar una identidad estable entre compilaciones. El cambio de firma puede requerir volver a conceder permisos. Si se distribuye a terceros, preparar firma Developer ID y notarización. No se publica ni se instala automáticamente al iniciar sesión.
+Abre `Package.swift` en Xcode después del bootstrap. El identificador interno de la aplicación se conserva para mantener preferencias y permisos existentes durante el cambio de marca. La firma es ad hoc por defecto. Para las builds locales de desarrollo usa `SIGNING_IDENTITY=<identidad local de codesign> ./Scripts/build-app.sh` con una identidad Apple Development existente, a fin de conservar una identidad estable entre compilaciones. El cambio de firma puede requerir volver a conceder permisos. Si se distribuye a terceros, preparar firma Developer ID y notarización. No se publica ni se instala automáticamente al iniciar sesión.
 
 ### Componentes
 
@@ -60,3 +65,8 @@ swift test -c release
 ```
 
 Pruebas de texto, separación de párrafos y conversión de audio. Las pruebas de humo sintetizan audio de prueba local, transcriben español e inglés y comprueban que el silencio no genere texto. La autorización de micrófono y accesibilidad y la inserción en aplicaciones reales requieren revisión interactiva por el usuario.
+
+### Roadmap
+
+- macOS: cliente nativo Swift/SwiftUI, disponible en desarrollo.
+- Windows y Linux: futura implementación de cliente y adaptadores de audio, atajos, pegado y traducción nativos. TinyASR es compartible entre plataformas; actualmente la traducción depende del framework de Apple.

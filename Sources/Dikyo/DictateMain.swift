@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
-        item.button?.toolTip = "Zetah Dictate · Ctrl + Opción + Espacio"
+        item.button?.toolTip = "Dikyo · Dictado y traducción local"
         updateIcon(.idle)
         popover = NSPopover()
         popover.behavior = .transient
@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
-            window.title = "Configuración · Zetah Dictate"
+            window.title = "Configuración · Dikyo"
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentViewController = NSHostingController(rootView: ShortcutSettingsView(preferences: shortcuts, window: { [weak window] in window }))
@@ -101,7 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .recording: name = "mic.circle.fill"
         case .requesting, .processing: name = "ellipsis.circle"
         }
-        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Zetah Dictate")
+        let symbol: NSImage?
+        if phase == .idle, let url = Bundle.main.url(forResource: "DikyoMark", withExtension: "png"),
+           let mark = NSImage(contentsOf: url) {
+            mark.size = NSSize(width: 18, height: 18)
+            mark.accessibilityDescription = "Dikyo"
+            symbol = mark
+        } else {
+            symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Dikyo")
+        }
         symbol?.isTemplate = true
         item.button?.image = symbol
         item.button?.contentTintColor = phase == .recording ? .systemRed : nil
@@ -119,7 +127,7 @@ struct DictateMain {
         let args = CommandLine.arguments
         if args.count >= 2 && args[1] == "--transcribe" {
             guard args.count == 5, let lang = DictationLanguage(rawValue: args[3]) else {
-                fputs("Usage: ZetahDictate --transcribe AUDIO LANG MODEL_DIRECTORY\n", stderr); exit(2)
+                fputs("Usage: Dikyo --transcribe AUDIO LANG MODEL_DIRECTORY\n", stderr); exit(2)
             }
             do {
                 let recording = try Recording.readFile(URL(fileURLWithPath: args[2]))

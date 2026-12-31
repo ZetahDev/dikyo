@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Translation
 
 struct DictateView: View {
@@ -14,13 +15,13 @@ struct DictateView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 11) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.indigo.gradient, in: RoundedRectangle(cornerRadius: 12))
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 50, height: 50)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Zetah Dictate").font(.headline)
+                    Text("Dikyo").font(.headline)
                     Text("TinyASR · 100% dictado local").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -32,7 +33,7 @@ struct DictateView: View {
                 Button(action: onQuit) { Image(systemName: "power") }
                     .buttonStyle(.borderless)
                     .help("Salir")
-                    .accessibilityLabel("Salir de Zetah Dictate")
+                    .accessibilityLabel("Salir de Dikyo")
             }
             HStack(spacing: 8) {
                 Circle().fill(isRecording ? Color.red : (busy ? .orange : .green)).frame(width: 8, height: 8)
