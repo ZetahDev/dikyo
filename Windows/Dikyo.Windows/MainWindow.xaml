@@ -1,0 +1,46 @@
+<Window x:Class="Dikyo.Windows.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Dikyo" Width="500" Height="680" MinHeight="480" MinWidth="420"
+ WindowStartupLocation="CenterScreen" Icon="Assets/Dikyo.png">
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel Margin="24">
+   <TextBlock Text="Dikyo" FontSize="28" FontWeight="Bold"/>
+   <TextBlock Text="Dictado local · TinyASR" Foreground="#546174" Margin="0,4,0,18"/>
+   <TextBlock x:Name="StatusText" Text="Preparando motor…" TextWrapping="Wrap" Margin="0,0,0,12"/>
+   <Button x:Name="DictateButton" Content="Dictar" Height="42" Click="Dictate_Click"/>
+   <TextBlock Text="Idioma de dictado" Margin="0,18,0,4"/>
+   <ComboBox x:Name="LanguageBox" SelectionChanged="SettingsChanged" Height="30"/>
+   <TextBlock Text="Micrófono" Margin="0,12,0,4"/>
+   <ComboBox x:Name="MicrophoneBox" SelectionChanged="SettingsChanged" Height="30"/>
+   <TextBlock Text="Atajo global de dictado" Margin="0,12,0,4"/>
+   <StackPanel Orientation="Horizontal">
+    <TextBox x:Name="HotkeyBox" Width="225" Height="30" IsReadOnly="True" VerticalContentAlignment="Center"
+     PreviewKeyDown="HotkeyCapture" AutomationProperties.Name="Nuevo atajo: pulsa Control, Alt o Windows con una tecla"/>
+    <Button Content="Cambiar" Width="90" Margin="8,0,0,0" Click="ChangeHotkey"/>
+   </StackPanel>
+   <TextBlock Text="Pulsa el atajo para iniciar o finalizar. Esc para cancelar el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
+   <CheckBox x:Name="AutoInsertBox" Content="Insertar texto en el campo activo" Click="SettingsChanged"/>
+   <CheckBox x:Name="SoundBox" Content="Sonidos al iniciar y detener" Click="SettingsChanged" Margin="0,8"/>
+   <CheckBox x:Name="LearnBox" Content="Sugerir correcciones al diccionario (30 s)" Click="SettingsChanged"/>
+   <TextBlock Text="Opcional. Solo observa el fragmento recién insertado; pide confirmación antes de guardar una corrección." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,16"/>
+   <TextBlock Text="Diccionario personal" FontWeight="SemiBold" FontSize="15"/>
+   <ListBox x:Name="VocabularyList" Height="100" Margin="0,8" DisplayMemberPath="Display"/>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <StackPanel Grid.Column="0" Margin="0,0,4,0">
+     <TextBlock Text="Como se reconoce"/><TextBox x:Name="SpokenBox" Height="28" MaxLength="64"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1" Margin="4,0,0,0">
+     <TextBlock Text="Como debe escribirse"/><TextBox x:Name="SpellingBox" Height="28" MaxLength="64"/>
+    </StackPanel>
+   </Grid>
+   <StackPanel Orientation="Horizontal" Margin="0,8,0,18">
+    <Button Content="Añadir" Width="90" Click="AddVocabulary"/>
+    <Button Content="Eliminar" Width="90" Margin="8,0,0,0" Click="RemoveVocabulary"/>
+   </StackPanel>
+   <TextBlock Text="El texto se conserva en memoria hasta el próximo dictado. El portapapeles solo cambia cuando pulsas Copiar. Traducción local: pendiente." TextWrapping="Wrap" Foreground="#546174"/>
+   <Button Content="Cerrar a la bandeja" Click="HideSettings" Margin="0,16,0,0" Height="32"/>
+  </StackPanel>
+ </ScrollViewer>
+</Window>

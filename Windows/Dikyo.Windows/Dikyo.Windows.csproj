@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Dikyo</AssemblyName>
+    <RootNamespace>Dikyo.Windows</RootNamespace>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>Assets/Dikyo.ico</ApplicationIcon>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <Resource Include="Assets/Dikyo.png" />
+    <Resource Include="Assets/Dikyo.ico" />
+    <Content Include="../.native/tinyasr.dll" Link="tinyasr.dll" Condition="Exists('../.native/tinyasr.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="../.native/TinyASR-LICENSE.txt" Link="TinyASR-LICENSE.txt" Condition="Exists('../.native/TinyASR-LICENSE.txt')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../.assets/en-es-it-pt.tzf;../../.assets/silero_vad.onnx;../../.assets/tinypar.tpar" Link="Models/%(Filename)%(Extension)" Condition="Exists('../../.assets/en-es-it-pt.tzf') And Exists('../../.assets/silero_vad.onnx') And Exists('../../.assets/tinypar.tpar')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

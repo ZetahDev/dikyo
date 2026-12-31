@@ -1,0 +1,44 @@
+# Dikyo for Windows (preview)
+
+Native WPF / C# application for Windows x64. The macOS application remains Swift.
+Requires Windows 11 x64, [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), and, to build from source, .NET SDK 10, Rust MSVC and Visual Studio C++ build tools.
+
+From the repository root, in PowerShell:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+./Windows/Bootstrap.ps1
+dotnet run --project Windows/Dikyo.Windows -c Release
+```
+
+Bootstrap builds the pinned TinyASR Rust engine and downloads the official speech recognition, voice activity detection and punctuation models from TelegramMessenger/TinyASR. Each archive is SHA-256 verified before extraction. No external transcription service is used.
+
+## Features
+
+- Global, configurable dictation shortcut (default Ctrl + Alt + Space).
+- Tray application, lightweight overlay, microphone selection, and start/stop sounds.
+- Spanish, English, Portuguese, Italian transcription.
+- Same-field text insertion using Unicode keyboard events, without using the clipboard. When the target cannot be verified, the text contains control characters or insertion is inconclusive, the overlay offers explicit Copy instead. No automatic Enter or repeat insertion. Some apps do not support Unicode keyboard input.
+- Personal dictionary with optional 30-second, local correction suggestions after verified insertion. Corrections are saved only after confirmation.
+- Audio and transcripts are held in memory; settings and manually approved vocabulary are saved locally.
+
+Translation is not included in this preview; a verified offline Windows translation engine is still required.
+
+## Tests
+
+```powershell
+dotnet run --project Windows/Dikyo.Windows.Tests -c Release
+dotnet publish Windows/Dikyo.Windows -c Release -r win-x64 --self-contained false -o dist/windows-x64
+```
+
+CI runs the native engine on Windows with synthetic Spanish and English speech, silence, and tests dictionary and insertion-verification logic. CI does not exercise a physical microphone, system-wide UIA focus, or interactive target apps; these require a real Windows desktop. WAV fixtures were synthesized locally using macOS speech synthesis and contain only sample test phrases.
+
+## Source map
+
+- `Dikyo.Windows/MainWindow.xaml(.cs)`: settings, tray, recording and correction workflow.
+- `Dikyo.Windows/OverlayWindow.xaml(.cs)`: bottom-center non-activating overlay.
+- `Dikyo.Windows/NativeInput.cs`: global shortcut, safe focus check, clipboard-free insertion and scoped correction observation.
+- `Dikyo.Windows/AudioCapture.cs`: NAudio microphone capture.
+- `Dikyo.Windows/TinyRecognizer.cs`: native TinyASR API.
+- `Dikyo.Windows/UserSettings.cs`: local settings and dictionary rules.
+- `Bootstrap.ps1`: pinned native build and models.
