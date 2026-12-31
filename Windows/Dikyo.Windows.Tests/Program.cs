@@ -1,5 +1,7 @@
 using System.IO;
 using System.Diagnostics;
+using System.Net.Http;
+using System.Text.Json;
 
 using Dikyo.Windows;
 using NAudio.Wave;
@@ -76,6 +78,36 @@ Require(!watching.MissingFrames(now+2*Stopwatch.Frequency),"normal PCM cadence")
 Require(watching.MissingFrames(now+3*Stopwatch.Frequency),"missing PCM watchdog");
 watching.ReceivedFrames(now+3*Stopwatch.Frequency);
 Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers renew watchdog");
+
+Require(LightPolish.Apply("Eh, mmm, TinyASR usa 16 kHz.")=="TinyASR usa 16 kHz.","local light cleanup");
+Require(LightPolish.Apply("Dijo «eh»")== "Dijo «eh»","preserve quoted words");
+Require(!LocalTextModel.AcceptablePolish("30 pesos","300 pesos"),"reject changed numbers");
+var paths=new List<string>();
+var cloudModel=new LocalTextModel((request,token)=>{
+    paths.Add(request.RequestUri!.AbsolutePath);
+    return Task.FromResult((200,"{\"cloud\":{\"disabled\":false}}"));
+});
+try { await cloudModel.PolishAsync("Texto privado","test:latest"); throw new InvalidOperationException("cloud accepted"); }
+catch(InvalidOperationException) { Require(paths.SequenceEqual(new[]{"/api/status"}),"fail closed when cloud enabled"); }
+var localModel=new LocalTextModel(async (request,token)=>{
+    Require(request.RequestUri!.Host=="127.0.0.1","model connection is loopback");
+    switch(request.RequestUri.AbsolutePath)
+    {
+        case "/api/status": return (200,"{\"cloud\":{\"disabled\":true}}");
+        case "/api/tags": return (200,"{\"models\":[{\"name\":\"test:latest\",\"size\":123},{\"name\":\"bad:cloud\",\"size\":100},{\"name\":\"remote:latest\",\"size\":20,\"remote_host\":\"https://example.com\"}]}");
+        case "/api/chat":
+            using(var content=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token)))
+            {
+                var messages=content.RootElement.GetProperty("messages");
+                Require(messages[0].GetProperty("role").GetString()=="system","instruction separate from source");
+                Require(messages[1].GetProperty("content").GetString()=="Eh, tengo 30 pesos","source preserved");
+            }
+            return (200,"{\"message\":{\"role\":\"assistant\",\"content\":\"Tengo 30 pesos.\"},\"done\":true,\"done_reason\":\"stop\"}");
+        default: throw new InvalidOperationException("unexpected URL");
+    }
+});
+Require((await localModel.AvailableModelsAsync()).SequenceEqual(new[]{"test:latest"}),"filter remote models");
+Require(await localModel.PolishAsync("Eh, tengo 30 pesos","test:latest")=="Tengo 30 pesos.","local polishing response");
 
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {

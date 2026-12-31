@@ -15,6 +15,8 @@ public sealed class UserSettings
     public int Microphone { get; set; }
     public bool AutoInsert { get; set; } = true;
     public bool Sound { get; set; } = true;
+    public string PolishMode { get; set; } = "off";
+    public string PolishModel { get; set; } = "";
     public bool DuckAudio { get; set; } = true;
     public int DuckPercent { get; set; } = 15;
     public bool LearnCorrections { get; set; }

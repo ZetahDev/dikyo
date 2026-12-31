@@ -27,6 +27,14 @@
     <TextBlock Text="Conservar volumen:" VerticalAlignment="Center" Margin="0,0,8,0"/>
     <ComboBox x:Name="DuckPercentBox" SelectionChanged="SettingsChanged" Width="90" Height="28" AutomationProperties.Name="Porcentaje del volumen anterior"/>
    </StackPanel>
+   <TextBlock Text="Pulido del dictado" FontWeight="SemiBold" Margin="0,8,0,4"/>
+   <ComboBox x:Name="PolishModeBox" SelectionChanged="SettingsChanged" Height="30" AutomationProperties.Name="Estilo de pulido"/>
+   <StackPanel x:Name="PolishModelsPanel" Margin="0,5,0,10" Visibility="Collapsed">
+    <ComboBox x:Name="PolishModelBox" SelectionChanged="SettingsChanged" Height="30" AutomationProperties.Name="Modelo local descargado"/>
+    <Button x:Name="FindPolishModelsButton" Content="Buscar modelos en Ollama" Click="FindPolishModels" Margin="0,6"/>
+    <TextBlock x:Name="PolishFeedback" TextWrapping="Wrap" Foreground="#546174"/>
+    <TextBlock Text="Requiere Ollama con nube desactivada. Sin descargas automáticas; si el modelo falla se conserva el original." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,0"/>
+   </StackPanel>
    <CheckBox x:Name="LearnBox" Content="Sugerir correcciones al diccionario (30 s)" Click="SettingsChanged"/>
    <TextBlock Text="Opcional. Solo observa el fragmento recién insertado; pide confirmación antes de guardar una corrección." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,16"/>
    <TextBlock Text="Diccionario personal" FontWeight="SemiBold" FontSize="15"/>
