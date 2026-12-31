@@ -34,7 +34,7 @@ final class DictationOverlay {
             let point = NSEvent.mouseLocation
             screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main
         }
-        if phase == .idle && controller.overlayResult == nil && controller.activeSuggestion == nil {
+        if phase == .idle && controller.overlayResult == nil && controller.activeSuggestion == nil && !controller.captureInterrupted {
             hide()
             return
         }
@@ -50,7 +50,7 @@ final class DictationOverlay {
         panel.orderFrontRegardless()
         if phase == .idle && !needsCopy && !needsSuggestion {
             hideTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(self?.controller.captureInterrupted == true ? 7 : 2))
                 guard !Task.isCancelled else { return }
                 self?.hide()
             }
