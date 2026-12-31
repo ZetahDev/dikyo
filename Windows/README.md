@@ -42,3 +42,5 @@ CI runs the native engine on Windows with synthetic Spanish and English speech, 
 - `Dikyo.Windows/TinyRecognizer.cs`: native TinyASR API.
 - `Dikyo.Windows/UserSettings.cs`: local settings and dictionary rules.
 - `Bootstrap.ps1`: pinned native build and models.
+
+Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por defecto se conserva un 15 % del volumen de salida multimedia anterior; puedes cambiarlo o desactivarlo en Configuración. Se restaura al terminar o cancelar, salvo que hayas ajustado el nivel manualmente. No se modifica el micrófono.

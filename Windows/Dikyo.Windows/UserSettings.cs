@@ -15,6 +15,8 @@ public sealed class UserSettings
     public int Microphone { get; set; }
     public bool AutoInsert { get; set; } = true;
     public bool Sound { get; set; } = true;
+    public bool DuckAudio { get; set; } = true;
+    public int DuckPercent { get; set; } = 15;
     public bool LearnCorrections { get; set; }
     public int ObservationSeconds { get; set; } = 30;
     public uint HotKeyModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl

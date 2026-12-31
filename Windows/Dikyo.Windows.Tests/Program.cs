@@ -33,3 +33,34 @@ foreach(var (filename,language,expected) in new[]{("spanish.wav","es","hola"),("
     Console.WriteLine("Transcript ("+language+"): "+result);
     Require(result.Contains(expected,StringComparison.OrdinalIgnoreCase),"real native recognition: "+language);
 }
+
+var fakeOutput=new FakeOutput(0.8f);
+using(var duck=new OutputDucking(()=>fakeOutput))
+{
+    duck.Begin(0.15f);
+    Require(Math.Abs(fakeOutput.Volume-0.12f)<0.0001f,"reduce output relative to previous volume");
+    duck.Begin(0.15f);
+    Require(Math.Abs(fakeOutput.Volume-0.12f)<0.0001f,"avoid nested reduction");
+    duck.End();
+    Require(Math.Abs(fakeOutput.Volume-0.8f)<0.0001f,"restore previous output volume");
+}
+var manual=new FakeOutput(0.6f);
+using(var duck=new OutputDucking(()=>manual))
+{
+    duck.Begin(0.15f);
+    manual.Volume=0.42f;
+    duck.End();
+    Require(Math.Abs(manual.Volume-0.42f)<0.0001f,"respect manual volume change");
+}
+using(var duck=new OutputDucking(()=>throw new InvalidOperationException("no output")))
+{
+    duck.Begin(0.15f);
+    duck.End();
+    Require(true,"unsupported output does not prevent dictation");
+}
+
+sealed class FakeOutput(float volume) : OutputDucking.IOutput
+{
+    public float Volume { get; set; }=volume;
+    public void Dispose() { }
+}

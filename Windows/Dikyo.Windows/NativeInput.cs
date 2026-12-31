@@ -15,16 +15,19 @@ internal sealed class HotKey : IDisposable
 {
     public const int Message = 0x0312;
     private const int Id = 0x4449;
+    private const int EscapeId = 0x444A;
     private readonly IntPtr hwnd;
     private readonly HwndSource source;
     private readonly Action callback;
-    private bool registered;
-    public HotKey(Window window, Action callback)
+    private readonly Action cancel;
+    private bool registered, escapeRegistered;
+    public HotKey(Window window, Action callback, Action cancel)
     {
         hwnd = new WindowInteropHelper(window).EnsureHandle();
         source = HwndSource.FromHwnd(hwnd)!;
         source.AddHook(WndProc);
         this.callback = callback;
+        this.cancel = cancel;
     }
 
     public bool Register(uint modifiers, uint keyCode)
@@ -38,12 +41,21 @@ internal sealed class HotKey : IDisposable
         if (registered) UnregisterHotKey(hwnd, Id);
         registered = false;
     }
+    public bool SetEscapeEnabled(bool enabled)
+    {
+        if (enabled == escapeRegistered) return true;
+        if (enabled) return escapeRegistered = RegisterHotKey(hwnd, EscapeId, 0x4000, 0x1B);
+        if (!UnregisterHotKey(hwnd, EscapeId)) return false;
+        escapeRegistered = false;
+        return true;
+    }
     private IntPtr WndProc(IntPtr _, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (message == Message && wParam.ToInt32() == Id) { handled = true; callback(); }
+        else if (message == Message && wParam.ToInt32() == EscapeId && escapeRegistered) { handled = true; cancel(); }
         return IntPtr.Zero;
     }
-    public void Dispose() { Unregister(); source.RemoveHook(WndProc); }
+    public void Dispose() { SetEscapeEnabled(false); Unregister(); source.RemoveHook(WndProc); }
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifier, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 }

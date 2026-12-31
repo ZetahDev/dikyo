@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly UserSettings settings = UserSettings.Load();
     private readonly AudioCapture audio = new();
+    private readonly OutputDucking output = new();
     private readonly TinyRecognizer recognizer = new(Path.Combine(AppContext.BaseDirectory,"Models"));
     private readonly OverlayWindow overlay = new();
     private readonly Forms.NotifyIcon tray;
@@ -39,6 +40,10 @@ public partial class MainWindow : Window
         MicrophoneBox.SelectedValue=settings.Microphone.ToString();
         if (MicrophoneBox.SelectedIndex<0 && devices.Count>0) MicrophoneBox.SelectedIndex=0;
         AutoInsertBox.IsChecked=settings.AutoInsert; SoundBox.IsChecked=settings.Sound; LearnBox.IsChecked=settings.LearnCorrections;
+        DuckAudioBox.IsChecked=settings.DuckAudio;
+        DuckPercentBox.ItemsSource=new[]{5,15,30,50};
+        DuckPercentBox.SelectedItem=new[]{5,15,30,50}.Contains(settings.DuckPercent)?settings.DuckPercent:15;
+        DuckPercentBox.IsEnabled=settings.DuckAudio;
         UpdateVocabulary(); UpdateHotkeyLabel();
         overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
         tray=new Forms.NotifyIcon { Text="Dikyo", Icon=new System.Drawing.Icon(Application.GetResourceStream(new Uri("pack://application:,,,/Assets/Dikyo.ico")).Stream), Visible=true };
@@ -49,7 +54,7 @@ public partial class MainWindow : Window
         menu.Items.Add("Salir",null,(_,_)=>Dispatcher.Invoke(Quit));
         tray.ContextMenuStrip=menu;
         SourceInitialized+=(_,_)=>{
-            hotkey=new HotKey(this,Toggle);
+            hotkey=new HotKey(this,Toggle,()=>{if(recording) Cancel();});
             if(!hotkey.Register(settings.HotKeyModifiers,settings.HotKeyCode)) StatusText.Text="Atajo ocupado. Cambia la combinación en Configuración.";
         };
         Deactivated+=(_,_)=>CancelHotkeyCapture();
@@ -73,7 +78,7 @@ public partial class MainWindow : Window
         closing=true;
         Cancel();
         while(busy) await Task.Delay(50);
-        audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
+        output.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
         Close(); Application.Current.Shutdown();
     }
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
@@ -88,22 +93,26 @@ public partial class MainWindow : Window
             {
                 if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
                     throw new InvalidOperationException("No hay un micrófono disponible.");
+                if(settings.DuckAudio) output.Begin(Math.Clamp(settings.DuckPercent,5,50)/100f);
                 audio.Start(id); recording=true; work=new CancellationTokenSource();
+                bool escapeAvailable=hotkey?.SetEscapeEnabled(true)==true;
                 if(settings.Sound) SystemSounds.Asterisk.Play();
                 StatusText.Text="Grabando…"; DictateButton.Content="Detener";
-                overlay.Render("Escuchando…",stop:true);
+                overlay.Render(escapeAvailable?"Escuchando… · Esc para cancelar":"Escuchando…",stop:true);
                 _=LimitRecordingAsync(work.Token);
             }
-            catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message); }
+            catch(Exception ex) { output.End(); hotkey?.SetEscapeEnabled(false); StatusText.Text=ex.Message; overlay.Render(ex.Message); }
             return;
         }
-        recording=false; busy=true; DictateButton.Content="Dictar";
+        recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
-        if(settings.Sound) SystemSounds.Beep.Play();
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
         {
-            float[] pcm=await audio.StopAsync();
+            float[] pcm;
+            try { pcm=await audio.StopAsync(); }
+            finally { output.End(); }
+            if(settings.Sound) SystemSounds.Beep.Play();
             string language=settings.Language;
             var vocabulary=settings.Vocabulary.ToArray();
             string result=await Task.Run(()=>VocabularyRules.Apply(vocabulary,recognizer.Transcribe(pcm,language,VocabularyRules.Hints(vocabulary))));
@@ -141,9 +150,9 @@ public partial class MainWindow : Window
         observation?.Cancel(); pending=null; work?.Cancel();
         if(recording)
         {
-            recording=false; busy=true;
+            recording=false; busy=true; hotkey?.SetEscapeEnabled(false);
             try { await audio.StopAsync(); } catch(Exception) { }
-            finally { busy=false; work?.Dispose(); work=null; }
+            finally { output.End(); busy=false; work?.Dispose(); work=null; }
             if(settings.Sound) SystemSounds.Beep.Play();
         }
         DictateButton.Content="Dictar"; StatusText.Text="Cancelado."; overlay.Hide();
@@ -207,6 +216,9 @@ public partial class MainWindow : Window
         settings.Language=LanguageBox.SelectedValue as string??"es";
         if(MicrophoneBox.SelectedValue is string mic && int.TryParse(mic,out int id)) settings.Microphone=id;
         settings.AutoInsert=AutoInsertBox.IsChecked==true; settings.Sound=SoundBox.IsChecked==true;
+        settings.DuckAudio=DuckAudioBox.IsChecked==true;
+        if(DuckPercentBox.SelectedItem is int percent) settings.DuckPercent=percent;
+        DuckPercentBox.IsEnabled=settings.DuckAudio;
         settings.LearnCorrections=LearnBox.IsChecked==true;
         if(!settings.LearnCorrections) observation?.Cancel();
         Save();
