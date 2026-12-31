@@ -82,6 +82,10 @@ Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers r
 Require(LightPolish.Apply("Eh, mmm, TinyASR usa 16 kHz.")=="TinyASR usa 16 kHz.","local light cleanup");
 Require(LightPolish.Apply("Dijo «eh»")== "Dijo «eh»","preserve quoted words");
 Require(!LocalTextModel.AcceptablePolish("30 pesos","300 pesos"),"reject changed numbers");
+Require(!LocalTextModel.AcceptablePolish("Saldo -30","Saldo 30"),"reject dropped minus");
+Require(!LocalTextModel.AcceptablePolish("Saldo +30","Saldo -30"),"reject changed sign");
+Require(!LocalTextModel.AcceptablePolish("Saldo − 30","Saldo 30"),"reject dropped Unicode minus");
+Require(LocalTextModel.AcceptablePolish("Saldo -30","El saldo es -30"),"signed number remains intact");
 var paths=new List<string>();
 var cloudModel=new LocalTextModel((request,token)=>{
     paths.Add(request.RequestUri!.AbsolutePath);
