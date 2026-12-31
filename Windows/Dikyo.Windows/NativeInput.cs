@@ -77,9 +77,14 @@ internal sealed class InsertionTarget
 
     private static bool IsEditable(AutomationElement item)
     {
-        return item.Current.ControlType == ControlType.Edit ||
-            (item.TryGetCurrentPattern(ValuePattern.Pattern,out var value) && value is ValuePattern pattern && !pattern.Current.IsReadOnly) ||
-            item.Current.ControlType == ControlType.Document && item.TryGetCurrentPattern(TextPattern.Pattern,out _);
+        if(item.TryGetCurrentPattern(ValuePattern.Pattern,out var value)&&value is ValuePattern pattern)
+            return !pattern.Current.IsReadOnly;
+        // TextPattern does not itself establish that a Document is writable.
+        // Accept only an explicit editable control and non-read-only selection.
+        if(item.Current.ControlType != ControlType.Edit || !item.TryGetCurrentPattern(TextPattern.Pattern,out var text)
+            || text is not TextPattern patternText) return false;
+        var ranges=patternText.GetSelection();
+        return ranges.Length>0 && ranges.All(r=>r.GetAttributeValue(TextPattern.IsReadOnlyAttribute) is bool readOnly && !readOnly);
     }
 
     private AutomationElement? Current()
@@ -88,7 +93,7 @@ internal sealed class InsertionTarget
         {
             if (GetForegroundWindow() != window) return null;
             var current = AutomationElement.FocusedElement;
-            if (current is null || current.Current.IsPassword || !current.GetRuntimeId().SequenceEqual(runtimeId)) return null;
+            if (current is null || current.Current.IsPassword || !current.Current.IsEnabled || !IsEditable(current) || !current.GetRuntimeId().SequenceEqual(runtimeId)) return null;
             return current;
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { return null; }

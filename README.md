@@ -94,7 +94,7 @@ Pruebas de texto, separación de párrafos, conversión de audio, límites de ob
 ### Roadmap
 
 - macOS: cliente nativo Swift/SwiftUI, disponible en desarrollo.
-- Windows (planificado): proyecto nativo independiente en C#/.NET (WPF), dentro de este mismo repositorio. Compilar TinyASR como DLL con su API C y reutilizar las revisiones, los modelos, la marca y las pruebas de transcripción. Los adaptadores de micrófono, atajos globales, inserción de texto y traducción serán específicos de Windows. Distribución como un ejecutable/instalador para Windows, sin depender de SwiftUI ni del framework Translation de Apple.
+- Windows (**preview**): cliente nativo C#/.NET (WPF) para x64, con TinyASR, dictado local, atajo configurable, micrófono, overlay, diccionario e inserción sin portapapeles. [Guía de desarrollo y pruebas](Windows/README.md). La traducción local y la revisión interactiva en Windows quedan pendientes.
 - Linux (planificado): cliente nativo y adaptadores correspondientes. No se requiere fusionar el código de las interfaces de cada plataforma.
 
-El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. Actualmente solo macOS tiene un cliente listo para uso; la versión Windows aún no está implementada.
+El objetivo es un mismo producto y repositorio, con paquetes de instalación separados para cada sistema operativo. macOS es el cliente de uso diario; Windows está en fase de validación.

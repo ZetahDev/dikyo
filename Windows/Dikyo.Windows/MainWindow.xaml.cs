@@ -52,6 +52,7 @@ public partial class MainWindow : Window
             hotkey=new HotKey(this,Toggle);
             if(!hotkey.Register(settings.HotKeyModifiers,settings.HotKeyCode)) StatusText.Text="Atajo ocupado. Cambia la combinación en Configuración.";
         };
+        Deactivated+=(_,_)=>CancelHotkeyCapture();
         ready=true;
         Loaded+=async(_,_)=>{
             try { await Task.Run(recognizer.Warm); if(!recording&&!busy) StatusText.Text="Motor listo. Usa el atajo en cualquier campo editable."; }
@@ -60,10 +61,10 @@ public partial class MainWindow : Window
     }
 
     private void ShowSettings() { Show(); WindowState=WindowState.Normal; Activate(); }
-    private void HideSettings(object sender,RoutedEventArgs e) => Hide();
+    private void HideSettings(object sender,RoutedEventArgs e) { CancelHotkeyCapture(); Hide(); }
     protected override void OnClosing(CancelEventArgs e)
     {
-        if(!closing) { e.Cancel=true; Hide(); }
+        if(!closing) { e.Cancel=true; CancelHotkeyCapture(); Hide(); }
         base.OnClosing(e);
     }
     private async void Quit()
@@ -158,6 +159,7 @@ public partial class MainWindow : Window
         var cancellation=new CancellationTokenSource();
         observation=cancellation;
         VocabularyEntry? candidate=null;
+        int stable=0;
         try
         {
             for(int i=0;i<Math.Clamp(seconds,5,30)*2;i++)
@@ -165,7 +167,10 @@ public partial class MainWindow : Window
                 await Task.Delay(500,cancellation.Token);
                 var fragment=field.ReadCorrection(scope);
                 if(fragment is null) break;
-                candidate=VocabularyRules.SuggestCorrection(scope.Original,fragment);
+                var suggestion=VocabularyRules.SuggestCorrection(scope.Original,fragment);
+                stable=suggestion is not null && suggestion==candidate?stable+1:0;
+                candidate=suggestion;
+                if(candidate is not null && stable>=2) break;
             }
             if(candidate is null || recording || busy || closing || !settings.LearnCorrections) return;
             pending=candidate;
@@ -220,12 +225,21 @@ public partial class MainWindow : Window
         if(recording||busy)return;
         capturing=true; hotkey?.Unregister(); HotkeyBox.Focus(); HotkeyBox.Text="Pulsa una nueva combinación…";
     }
+    private void CancelHotkeyCapture()
+    {
+        if(!capturing)return;
+        capturing=false;
+        if(hotkey?.Register(settings.HotKeyModifiers,settings.HotKeyCode)!=true)
+            StatusText.Text="El atajo anterior está ocupado. Elige una nueva combinación.";
+        UpdateHotkeyLabel();
+    }
+    private void HotkeyLostFocus(object sender,KeyboardFocusChangedEventArgs e)=>CancelHotkeyCapture();
     private void HotkeyCapture(object sender,KeyEventArgs e)
     {
         if(!capturing)return;
         e.Handled=true;
         Key key=e.Key==Key.System?e.SystemKey:e.Key;
-        if(key==Key.Escape) { capturing=false; hotkey?.Register(settings.HotKeyModifiers,settings.HotKeyCode); UpdateHotkeyLabel(); return; }
+        if(key==Key.Escape) { CancelHotkeyCapture(); return; }
         if(key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
         var modifier=Keyboard.Modifiers;
         uint flags=(modifier.HasFlag(ModifierKeys.Alt)?1u:0)|(modifier.HasFlag(ModifierKeys.Control)?2u:0)|(modifier.HasFlag(ModifierKeys.Shift)?4u:0)|(modifier.HasFlag(ModifierKeys.Windows)?8u:0);

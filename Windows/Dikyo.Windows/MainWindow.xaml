@@ -16,7 +16,7 @@
    <TextBlock Text="Atajo global de dictado" Margin="0,12,0,4"/>
    <StackPanel Orientation="Horizontal">
     <TextBox x:Name="HotkeyBox" Width="225" Height="30" IsReadOnly="True" VerticalContentAlignment="Center"
-     PreviewKeyDown="HotkeyCapture" AutomationProperties.Name="Nuevo atajo: pulsa Control, Alt o Windows con una tecla"/>
+     PreviewKeyDown="HotkeyCapture" LostKeyboardFocus="HotkeyLostFocus" AutomationProperties.Name="Nuevo atajo: pulsa Control, Alt o Windows con una tecla"/>
     <Button Content="Cambiar" Width="90" Margin="8,0,0,0" Click="ChangeHotkey"/>
    </StackPanel>
    <TextBlock Text="Pulsa el atajo para iniciar o finalizar. Esc para cancelar el cambio de atajo." TextWrapping="Wrap" Foreground="#546174" Margin="0,6,0,10"/>
