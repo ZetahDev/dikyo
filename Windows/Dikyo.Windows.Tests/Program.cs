@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 
 using Dikyo.Windows;
 using NAudio.Wave;
@@ -58,6 +59,23 @@ using(var duck=new OutputDucking(()=>throw new InvalidOperationException("no out
     duck.End();
     Require(true,"unsupported output does not prevent dictation");
 }
+
+var unexpected=new CaptureCompletion();
+var captureFailure=new InvalidOperationException("microphone disconnected");
+Require(unexpected.Complete(captureFailure),"unexpected capture stop is reported");
+Require(ReferenceEquals(await unexpected.Task,captureFailure),"capture error is retained");
+Require(!unexpected.Complete(captureFailure),"duplicate capture stop does not notify");
+var requested=new CaptureCompletion();
+requested.RequestStop();
+Require(!requested.Complete(null) && requested.Task.IsCompletedSuccessfully,"normal stop completes without interruption");
+Require(requested.Id!=unexpected.Id,"recording identity isolates stale callbacks");
+var watching=new CaptureCompletion();
+long now=Stopwatch.GetTimestamp();
+watching.ReceivedFrames(now);
+Require(!watching.MissingFrames(now+2*Stopwatch.Frequency),"normal PCM cadence");
+Require(watching.MissingFrames(now+3*Stopwatch.Frequency),"missing PCM watchdog");
+watching.ReceivedFrames(now+3*Stopwatch.Frequency);
+Require(!watching.MissingFrames(now+4*Stopwatch.Frequency),"silent PCM buffers renew watchdog");
 
 sealed class FakeOutput(float volume) : OutputDucking.IOutput
 {

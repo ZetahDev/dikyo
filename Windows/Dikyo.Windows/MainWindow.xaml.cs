@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Media;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     private HotKey? hotkey;
     private InsertionTarget? target;
     private CancellationTokenSource? work;
+    private Guid captureId;
     private CancellationTokenSource? observation;
     private VocabularyEntry? pending;
     private string last = "";
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
         DuckPercentBox.SelectedItem=new[]{5,15,30,50}.Contains(settings.DuckPercent)?settings.DuckPercent:15;
         DuckPercentBox.IsEnabled=settings.DuckAudio;
         UpdateVocabulary(); UpdateHotkeyLabel();
+        audio.UnexpectedStop+=(id,error)=>Dispatcher.BeginInvoke(new Action(()=>CaptureInterrupted(id,error)));
         overlay.StopRequested+=Toggle; overlay.CancelRequested+=Cancel; overlay.CopyRequested+=Copy; overlay.AcceptRequested+=Accept;
         tray=new Forms.NotifyIcon { Text="Dikyo", Icon=new System.Drawing.Icon(Application.GetResourceStream(new Uri("pack://application:,,,/Assets/Dikyo.ico")).Stream), Visible=true };
         tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowSettings);
@@ -94,7 +97,7 @@ public partial class MainWindow : Window
                 if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
                     throw new InvalidOperationException("No hay un micrófono disponible.");
                 if(settings.DuckAudio) output.Begin(Math.Clamp(settings.DuckPercent,5,50)/100f);
-                audio.Start(id); recording=true; work=new CancellationTokenSource();
+                captureId=audio.Start(id); recording=true; work=new CancellationTokenSource();
                 bool escapeAvailable=hotkey?.SetEscapeEnabled(true)==true;
                 if(settings.Sound) SystemSounds.Asterisk.Play();
                 StatusText.Text="Grabando…"; DictateButton.Content="Detener";
@@ -104,6 +107,7 @@ public partial class MainWindow : Window
             catch(Exception ex) { output.End(); hotkey?.SetEscapeEnabled(false); StatusText.Text=ex.Message; overlay.Render(ex.Message); }
             return;
         }
+        if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
         recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
@@ -142,7 +146,18 @@ public partial class MainWindow : Window
     }
     private async Task LimitRecordingAsync(CancellationToken token)
     {
-        try { await Task.Delay(TimeSpan.FromMinutes(5),token); if(recording&&!closing) Toggle(); }
+        var id=captureId;
+        var started=Stopwatch.GetTimestamp();
+        try
+        {
+            while(true)
+            {
+                await Task.Delay(250,token);
+                if(!recording || closing || captureId!=id) return;
+                if(audio.HasInterrupted(id)) { CaptureInterrupted(id,null); return; }
+                if(Stopwatch.GetElapsedTime(started)>=TimeSpan.FromMinutes(5)) { Toggle(); return; }
+            }
+        }
         catch(OperationCanceledException) { }
     }
     private async void Cancel()
@@ -157,6 +172,24 @@ public partial class MainWindow : Window
         }
         DictateButton.Content="Dictar"; StatusText.Text="Cancelado."; overlay.Hide();
     }
+    private async void CaptureInterrupted(Guid id, Exception? error)
+    {
+        // Ignore late events from earlier recordings or an intentional stop/cancel.
+        if(!recording || captureId!=id) return;
+        recording=false; busy=true; captureId=Guid.Empty;
+        work?.Cancel();
+        hotkey?.SetEscapeEnabled(false);
+        output.End();
+        target=null; last="";
+        DictateButton.Content="Dictar";
+        var message="El micrófono se desconectó o dejó de responder. Intenta dictar de nuevo.";
+        if(error is not null) message+=" "+error.Message;
+        StatusText.Text=message;
+        overlay.Render(message);
+        try { await audio.StopAsync(); } catch(Exception) { }
+        finally { busy=false; work?.Dispose(); work=null; }
+    }
+
     private void Copy()
     {
         if(last.Length==0)return;
