@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? observation;
     private VocabularyEntry? pending;
     private string last = "";
-    private bool ready, recording, busy, closing, capturing;
+    private bool ready, recording, busy, closing, capturing, recoveryOffered, recoveringVolume;
     private sealed record Choice(string Value,string Label);
     private sealed record Row(VocabularyEntry Entry,string Display);
 
@@ -63,6 +63,21 @@ public partial class MainWindow : Window
         Deactivated+=(_,_)=>CancelHotkeyCapture();
         ready=true;
         Loaded+=async(_,_)=>{
+            if(!recoveryOffered)
+            {
+                recoveryOffered=true;
+                if(output.HasPendingRecovery)
+                {
+                    recoveringVolume=true;
+                    var choice=MessageBox.Show(this,
+                        "Dikyo detectó una reducción de volumen pendiente. Solo restaurará el mismo dispositivo si sigue en el nivel reducido. ¿Restaurar el volumen anterior? Elige No para conservar el nivel actual.",
+                        "Recuperar volumen",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
+                    bool recovered=output.Recover(choice==MessageBoxResult.Yes);
+                    recoveringVolume=false;
+                    if(!recovered)MessageBox.Show(this,"No se pudo completar la recuperación. Vuelve a abrir Dikyo para intentarlo.",
+                        "Recuperar volumen",MessageBoxButton.OK,MessageBoxImage.Information);
+                }
+            }
             try { await Task.Run(recognizer.Warm); if(!recording&&!busy) StatusText.Text="Motor listo. Usa el atajo en cualquier campo editable."; }
             catch(Exception ex) { StatusText.Text=ex.Message; }
         };
@@ -87,7 +102,7 @@ public partial class MainWindow : Window
     private void Dictate_Click(object sender,RoutedEventArgs e)=>Toggle();
     private async void Toggle()
     {
-        if(closing||busy||capturing) return;
+        if(closing||busy||capturing||recoveringVolume) return;
         if(!recording)
         {
             observation?.Cancel(); pending=null; last="";
