@@ -94,9 +94,11 @@ internal sealed class LocalTextModel
             .SequenceEqual(Regex.Matches(candidate,pattern).Select(m=>m.Value));
     }
 
-    public async Task<string> PolishAsync(string text,string model,CancellationToken token=default)
+    public async Task<string> PolishAsync(string text,string model,CancellationToken token=default,WritingStyle style=WritingStyle.General)
     {
-        string result=await TransformAsync(text,PolishInstruction,model,token);
+        string additional=WritingStyles.Instruction(style);
+        string instruction=additional.Length==0?PolishInstruction:PolishInstruction+"\n"+additional;
+        string result=await TransformAsync(text,instruction,model,token);
         if(!AcceptablePolish(text,result)) throw new InvalidOperationException("El resultado modificó datos o cambió demasiado.");
         return result;
     }

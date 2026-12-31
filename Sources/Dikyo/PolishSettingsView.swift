@@ -39,6 +39,7 @@ struct PolishSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Link("Configurar Ollama sin nube", destination: URL(string: "https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features")!)
                 }
+                AppWritingSettingsSection(controller: controller)
             }
         }
         .formStyle(.grouped)

@@ -53,6 +53,15 @@ final class DictationController: ObservableObject {
     @Published var polishModel: String = UserDefaults.standard.string(forKey: "polishModel") ?? "" {
         didSet { UserDefaults.standard.set(polishModel, forKey: "polishModel") }
     }
+    @Published var appWritingStyles: Bool = UserDefaults.standard.bool(forKey: "appWritingStyles") {
+        didSet { UserDefaults.standard.set(appWritingStyles, forKey: "appWritingStyles") }
+    }
+    @Published private(set) var appStyleOverrides = AppWritingContext.validatedOverrides(
+        UserDefaults.standard.dictionary(forKey: "appStyleOverrides") as? [String: String] ?? [:]
+    ) {
+        didSet { UserDefaults.standard.set(appStyleOverrides.mapValues(\.rawValue), forKey: "appStyleOverrides") }
+    }
+    private var activeWritingStyle: WritingStyle = .general
     private var activePolishMode: PolishMode = .off
     private var activePolishModel = ""
     private var polishTask: Task<String, Error>?
@@ -151,6 +160,17 @@ final class DictationController: ObservableObject {
         translationReady = availability == .installed
     }
 
+    @discardableResult
+    func setAppStyleOverride(_ raw: String, to style: WritingStyle) -> Bool {
+        guard let key = AppWritingContext.identifier(raw),
+              appStyleOverrides[key] != nil || appStyleOverrides.count < AppWritingContext.maximumOverrides
+        else { return false }
+        appStyleOverrides[key] = style
+        return true
+    }
+
+    func removeAppStyleOverride(_ key: String) { appStyleOverrides.removeValue(forKey: key) }
+
     func start(mode requestedMode: DictationMode = .dictate) {
         guard phase == .idle, !recoveringVolume else { return }
         microphones.stop(message: "Prueba detenida para dictar.")
@@ -161,6 +181,10 @@ final class DictationController: ObservableObject {
         activeOutput = requestedMode == .translate ? translationTarget : .original
         activeAutoInsert = insertAutomatically
         activePolishMode = polishMode; activePolishModel = polishModel
+        activeWritingStyle = AppWritingContext.capture(
+            enabled: appWritingStyles && polishMode == .localModel && requestedMode == .dictate,
+            overrides: appStyleOverrides, identity: AppWritingContext.foregroundIdentity
+        )
         refreshPermissions()
         overlayResult = nil; overlayHasText = false; captureInterrupted = false
         let originalTarget = InsertionTarget.capture()
@@ -216,7 +240,7 @@ final class DictationController: ObservableObject {
         target = nil
         let sourceLanguage = activeSource, requestedOutput = activeOutput
         let shouldInsert = activeAutoInsert
-        let requestedPolish = activePolishMode, model = activePolishModel
+        let requestedPolish = activePolishMode, model = activePolishModel, writingStyle = activeWritingStyle
         let entries = vocabulary.entries
         let hints = VocabularyRules.hints(entries)
         let current = generation
@@ -240,7 +264,7 @@ final class DictationController: ObservableObject {
                     case .light: final = LightPolish.apply(text)
                     case .localModel:
                         status = "Puliendo en el Mac…"
-                        let task = Task { try await LocalTextModel().polish(text, model: model) }
+                        let task = Task { try await LocalTextModel().polish(text, model: model, style: writingStyle) }
                         polishTask = task
                         do { final = try await task.value }
                         catch { polishFallback = true }

@@ -236,6 +236,45 @@ var localModel=new LocalTextModel(async (request,token)=>{
 Require((await localModel.AvailableModelsAsync()).SequenceEqual(new[]{"test:latest"}),"filter remote models");
 Require(await localModel.PolishAsync("Eh, tengo 30 pesos","test:latest")=="Tengo 30 pesos.","local polishing response");
 
+Require(AppWritingContext.StyleFor("WhatsApp.EXE",null)==WritingStyle.PersonalChat,"personal chat app category");
+Require(AppWritingContext.StyleFor("ms-teams",null)==WritingStyle.WorkChat,"work chat app category");
+Require(AppWritingContext.StyleFor("Outlook",null)==WritingStyle.Email,"email app category");
+Require(AppWritingContext.StyleFor("Code - Insiders",null)==WritingStyle.Developer,"developer app category");
+Require(AppWritingContext.StyleFor("chrome",null)==WritingStyle.General,"browser defaults to general");
+Require(AppWritingContext.StyleFor(null,null)==WritingStyle.General,"missing process defaults to general");
+var styleOverrides=AppWritingContext.ValidateOverrides(new Dictionary<string,string> {
+    [" OUTLOOK.EXE "]="general", ["private-app"]="email", ["C:\\secret\\app.exe"]="workChat", ["unknown"]="invalid"
+});
+Require(styleOverrides.Count==2 && AppWritingContext.StyleFor("outlook",styleOverrides)==WritingStyle.General,
+    "normalized overrides can disable builtin style");
+Require(AppWritingContext.StyleFor("Private-App.EXE",styleOverrides)==WritingStyle.Email,"unknown app can use explicit override");
+bool contextRead=false;
+Require(AppWritingContext.Capture(false,styleOverrides,()=>{contextRead=true; return "private-app";})==WritingStyle.General && !contextRead,
+    "context disabled does not read identity");
+var privateStyle=AppWritingContext.Capture(true,styleOverrides,()=> "private-app");
+var contextModel=new LocalTextModel(async (request,token)=>{
+    switch(request.RequestUri!.AbsolutePath)
+    {
+        case "/api/status": return (200,"{\"cloud\":{\"disabled\":true}}");
+        case "/api/tags": return (200,"{\"models\":[{\"name\":\"test:latest\",\"size\":123}]}");
+        case "/api/chat":
+            string body=await request.Content!.ReadAsStringAsync(token);
+            Require(!body.Contains("private-app"),"app identifier is never sent");
+            using(var content=JsonDocument.Parse(body))
+            {
+                var messages=content.RootElement.GetProperty("messages");
+                Require(messages[0].GetProperty("content").GetString()==LocalTextModel.PolishInstruction+"\n"+WritingStyles.Instruction(WritingStyle.Email),"only fixed instruction appended");
+                Require(messages[1].GetProperty("content").GetString()=="Tengo 30 pesos.","transcription remains separate");
+            }
+            return (200,"{\"message\":{\"role\":\"assistant\",\"content\":\"Tengo 300 pesos.\"},\"done\":true,\"done_reason\":\"stop\"}");
+        default: throw new InvalidOperationException("unexpected URL");
+    }
+});
+bool changedNumbersRejected=false;
+try { await contextModel.PolishAsync("Tengo 30 pesos.","test:latest",style:privateStyle); }
+catch(InvalidOperationException ex) when(ex.Message=="El resultado modificó datos o cambió demasiado.") { changedNumbersRejected=true; }
+Require(changedNumbersRejected,"style cannot bypass numeric guard");
+
 var historyFolder=Path.Combine(Path.GetTempPath(),"dikyo-history-test-"+Guid.NewGuid());
 var historyFile=Path.Combine(historyFolder,"history.json");
 try

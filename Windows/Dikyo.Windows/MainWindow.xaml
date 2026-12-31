@@ -44,6 +44,21 @@
     <Button x:Name="FindPolishModelsButton" Content="Buscar modelos en Ollama" Click="FindPolishModels" Margin="0,6"/>
     <TextBlock x:Name="PolishFeedback" TextWrapping="Wrap" Foreground="#546174"/>
     <TextBlock Text="Requiere Ollama con nube desactivada. Sin descargas automáticas; si el modelo falla se conserva el original." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,0"/>
+    <CheckBox x:Name="AppStylesBox" Margin="0,8,0,4" Content="Adaptar el estilo a la aplicación activa" Click="SettingsChanged"/>
+    <TextBlock Text="Opcional. Solo se consulta el nombre de proceso al empezar a dictar. El modelo recibe una instrucción fija de estilo, nunca el nombre, títulos de ventana ni documentos." TextWrapping="Wrap" Foreground="#546174"/>
+    <StackPanel x:Name="AppStylesPanel" Visibility="Collapsed" Margin="0,6,0,4">
+     <TextBlock Text="Chats personales y de trabajo, correo, desarrollo y general. Las apps desconocidas y navegadores usan General salvo que los configures." TextWrapping="Wrap" Foreground="#546174"/>
+     <TextBlock Text="Nombre de proceso (ej. outlook o code.exe)" Margin="0,5,0,4"/>
+     <TextBox x:Name="AppIdentityBox" MaxLength="204" AutomationProperties.Name="Nombre de proceso"/>
+     <ComboBox x:Name="AppStyleBox" Margin="0,5" AutomationProperties.Name="Estilo de aplicación"/>
+     <Button Content="Guardar estilo para esta aplicación" Click="SaveAppStyle" Margin="0,4"/>
+     <TextBlock x:Name="AppStyleFeedback" TextWrapping="Wrap" Foreground="#546174"/>
+     <ListBox x:Name="AppStyleList" MinHeight="45" MaxHeight="110" Margin="0,5" DisplayMemberPath="Display"/>
+     <StackPanel Orientation="Horizontal">
+      <Button Content="Editar" Click="EditAppStyle" Padding="8,3" Margin="0,0,5,0"/>
+      <Button Content="Quitar" Click="RemoveAppStyle" Padding="8,3"/>
+     </StackPanel>
+    </StackPanel>
    </StackPanel>
    <CheckBox x:Name="LearnBox" Content="Sugerir correcciones al diccionario (30 s)" Click="SettingsChanged"/>
    <TextBlock Text="Opcional. Solo observa el fragmento recién insertado; pide confirmación antes de guardar una corrección." TextWrapping="Wrap" Foreground="#546174" Margin="0,4,0,16"/>

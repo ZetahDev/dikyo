@@ -17,6 +17,8 @@ public sealed class UserSettings
     public bool Sound { get; set; } = true;
     public string PolishMode { get; set; } = "off";
     public string PolishModel { get; set; } = "";
+    public bool AppWritingStyles { get; set; }
+    public Dictionary<string,string> AppStyleOverrides { get; set; } = new();
     public bool DuckAudio { get; set; } = true;
     public int DuckPercent { get; set; } = 15;
     public bool HistoryEnabled { get; set; }
@@ -31,7 +33,12 @@ public sealed class UserSettings
 
     public static UserSettings Load()
     {
-        try { return JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath)) ?? new(); }
+        try
+        {
+            var settings=JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath)) ?? new();
+            settings.AppStyleOverrides=AppWritingContext.ValidateOverrides(settings.AppStyleOverrides);
+            return settings;
+        }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }
     public void Save()
