@@ -19,6 +19,14 @@ struct ShortcutSettingsView: View {
                     Text("Controla cómo activas el dictado y la traducción.").foregroundStyle(.secondary)
                 }
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Modo de activación", selection: $preferences.behavior) {
+                    ForEach(ShortcutBehavior.allCases) { behavior in Text(behavior.title).tag(behavior) }
+                }
+                .disabled(preferences.editing != nil)
+                Text("En modo mantener pulsado, suelta la tecla principal para finalizar. Esc cancela la grabación.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(DictationMode.allCases) { mode in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {

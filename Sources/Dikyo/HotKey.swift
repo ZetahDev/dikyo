@@ -1,4 +1,5 @@
 import Carbon
+import CoreGraphics
 import Foundation
 
 enum DictationMode: UInt32, CaseIterable, Codable, Identifiable {
@@ -47,14 +48,72 @@ struct ShortcutBinding: Identifiable, Codable, Equatable {
 final class HotKey {
     private var eventHandler: EventHandlerRef?
     private var hotKeys: [EventHotKeyRef] = []
-    private var modeByID: [UInt32: DictationMode] = [:]
+    private var bindingByID: [UInt32: ShortcutBinding] = [:]
+    private var nextID: UInt32 = 1
+    private var gesture = ShortcutGesture()
+    private var releaseTimer: Timer?
     private var escapeKey: EventHotKeyRef?
     private let onCancel: () -> Void
-    private let callback: (DictationMode) -> Void
+    private let behavior: () -> ShortcutBehavior
+    private let canBegin: () -> Bool
+    private let callback: (ShortcutAction) -> Void
 
-    init(onCancel: @escaping () -> Void = {}, callback: @escaping (DictationMode) -> Void) {
+    init(onCancel: @escaping () -> Void = {},
+         behavior: @escaping () -> ShortcutBehavior,
+         canBegin: @escaping () -> Bool,
+         callback: @escaping (ShortcutAction) -> Void) {
         self.onCancel = onCancel
+        self.behavior = behavior
+        self.canBegin = canBegin
         self.callback = callback
+    }
+
+    func sessionEnded() { gesture.sessionEnded() }
+
+    func cancelHold() {
+        if let action = gesture.cancelHold() { callback(action) }
+    }
+
+    func resetPresses() {
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        if let action = gesture.reset() { callback(action) }
+    }
+
+    // Quartz reports the state of only this registered primary key. Carbon
+    // provides the press/release edges, but a chord's modifiers may change
+    // before its primary key is released. Observe that one key only while
+    // the press exists so modifier changes, lost key-up and key repeat are safe.
+    private func keyDown(_ key: UInt32) -> Bool {
+        CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key))
+    }
+
+    private func press(id: UInt32, binding: ShortcutBinding) {
+        let action = gesture.press(id: id, key: binding.keyCode, mode: binding.mode,
+                                   behavior: behavior(), canBegin: canBegin(), keyDown: keyDown(binding.keyCode))
+        watchRelease()
+        if let action { callback(action) }
+    }
+
+    private func watchRelease() {
+        guard !gesture.pressed.isEmpty, releaseTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.pollRelease() }
+        releaseTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func release(id: UInt32) {
+        guard let key = gesture.pressed[id] else { return }
+        if let action = gesture.release(id: id, keyDown: keyDown(key)) { callback(action) }
+        if gesture.pressed.isEmpty {
+            releaseTimer?.invalidate()
+            releaseTimer = nil
+        }
+    }
+
+    private func pollRelease() {
+        // Copy the keys because the callback may clear the gesture via phase change.
+        for id in Array(gesture.pressed.keys) { release(id: id) }
     }
 
     /// Plain Esc belongs to Dikyo only during active recording.
@@ -75,7 +134,8 @@ final class HotKey {
 
     private func ensureHandler() -> OSStatus {
         if eventHandler != nil { return noErr }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         return InstallEventHandler(GetApplicationEventTarget(), { _, event, data in
             guard let data, let event else { return OSStatus(eventNotHandledErr) }
             var id = EventHotKeyID()
@@ -83,19 +143,22 @@ final class HotKey {
                                            MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard result == noErr, id.signature == 0x5A445443 else { return OSStatus(eventNotHandledErr) }
             let owner = Unmanaged<HotKey>.fromOpaque(data).takeUnretainedValue()
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             if id.id == 0, owner.escapeKey != nil {
-                owner.onCancel()
+                if pressed { owner.onCancel() }
                 return noErr
             }
-            guard let mode = owner.modeByID[id.id] else { return OSStatus(eventNotHandledErr) }
-            owner.callback(mode)
+            guard let binding = owner.bindingByID[id.id] else { return OSStatus(eventNotHandledErr) }
+            if pressed { owner.press(id: id.id, binding: binding) }
+            else { owner.release(id: id.id) }
             return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
+        }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
     }
 
     func unregisterAll() {
         for hotKey in hotKeys { UnregisterEventHotKey(hotKey) }
-        hotKeys.removeAll(); modeByID.removeAll()
+        hotKeys.removeAll(); bindingByID.removeAll()
+        resetPresses()
     }
 
     /// Try all combinations, reporting conflicts without changing stored preferences.
@@ -104,17 +167,21 @@ final class HotKey {
         let status = ensureHandler()
         guard status == noErr else { return Dictionary(uniqueKeysWithValues: bindings.map { ($0.id, status) }) }
         var statuses: [UUID: OSStatus] = [:]
-        for (index, binding) in bindings.enumerated() {
-            let id = UInt32(index + 1)
+        for binding in bindings {
+            let id = nextID
+            nextID &+= 1
+            if nextID == 0 { nextID = 1 }
             var hotKey: EventHotKeyRef?
             let result = RegisterEventHotKey(binding.keyCode, binding.modifiers, EventHotKeyID(signature: 0x5A445443, id: id),
                                              GetApplicationEventTarget(), 0, &hotKey)
             if result == noErr, let hotKey {
                 hotKeys.append(hotKey)
-                modeByID[id] = binding.mode
+                bindingByID[id] = binding
+                if keyDown(binding.keyCode) { gesture.suppressPress(id: id, key: binding.keyCode) }
             }
             statuses[binding.id] = result
         }
+        watchRelease()
         return statuses
     }
 

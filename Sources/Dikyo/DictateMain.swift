@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controller: DictationController!
     private var overlay: DictationOverlay!
     private var activityObserver: NSObjectProtocol?
+    private var suspendObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         overlay = DictationOverlay(controller: controller)
         controller.onPhaseChange = { [weak self] phase in
             guard let self else { return }
+            if phase == .idle || phase == .processing { self.hotKey?.sessionEnded() }
             let escapeStatus = self.hotKey?.setEscapeEnabled(phase == .recording)
             if let escapeStatus, escapeStatus != noErr {
                 Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").warning("Esc shortcut unavailable: \(escapeStatus, privacy: .public)")
@@ -39,15 +41,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.overlay.update(phase)
         }
         hotKey = HotKey(onCancel: { [weak self] in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard let self, self.controller.phase == .recording else { return }
                 self.controller.cancel()
             }
-        }) { [weak self] mode in
-            Task { @MainActor in
+        }, behavior: { [weak self] in
+            MainActor.assumeIsolated { self?.shortcuts.behavior ?? .toggle }
+        }, canBegin: { [weak self] in
+            MainActor.assumeIsolated { self?.controller.phase == .idle }
+        }) { [weak self] action in
+            // Carbon hotkeys and the press-scoped timer run on the main run loop.
+            // Handle edges in delivery order, including a fast release during the
+            // asynchronous microphone-permission request.
+            MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.popover.isShown { self.popover.performClose(nil) }
-                self.controller.toggle(mode: mode)
+                switch action {
+                case .toggle(let mode), .begin(let mode):
+                    if self.popover.isShown { self.popover.performClose(nil) }
+                    if case .begin = action { self.controller.start(mode: mode) }
+                    else { self.controller.toggle(mode: mode) }
+                case .end:
+                    if self.controller.phase == .requesting { self.controller.cancel() }
+                    else if self.controller.phase == .recording { self.controller.finish() }
+                case .cancel:
+                    if self.controller.phase == .requesting || self.controller.phase == .recording {
+                        self.controller.cancel()
+                    }
+                }
             }
         }
         if let hotKey { shortcuts.bind(to: hotKey) }
@@ -56,6 +76,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Application started; registered \(available, privacy: .public)/\(total, privacy: .public) shortcuts")
         activityObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.controller.refreshPermissions() }
+        }
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            suspendObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.hotKey?.cancelHold()
+                    if self.controller.phase != .idle { self.controller.cancel() }
+                }
+            })
         }
         Logger(subsystem: "com.zetahdev.ZetahDictate", category: "lifecycle").notice("Permission check: accessibility=\(AXIsProcessTrusted(), privacy: .public)")
         controller.warm()
@@ -134,6 +163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         controller.cancel()
+        hotKey?.resetPresses()
+        for observer in suspendObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         if let activityObserver { NSWorkspace.shared.notificationCenter.removeObserver(activityObserver) }
     }
 }
