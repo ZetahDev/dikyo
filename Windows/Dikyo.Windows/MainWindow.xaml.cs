@@ -17,6 +17,10 @@ public partial class MainWindow : Window
 {
     private readonly UserSettings settings = UserSettings.Load();
     private readonly AudioCapture audio = new();
+    private readonly HistoryStore history;
+    private readonly System.Windows.Threading.DispatcherTimer historyTimer;
+    private Guid? historyTicket;
+    private HistoryWindow? historyWindow;
     private readonly OutputDucking output = new();
     private readonly TinyRecognizer recognizer = new(Path.Combine(AppContext.BaseDirectory,"Models"));
     private readonly OverlayWindow overlay = new();
@@ -35,6 +39,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        history=new(settings.HistoryEnabled,settings.HistoryRetentionDays);
+        historyTimer=new() { Interval=TimeSpan.FromMinutes(1) };
+        historyTimer.Tick+=(_,_)=>history.Prune();
+        historyTimer.Start();
         LanguageBox.ItemsSource=new[]{new Choice("es","Español"),new Choice("en","English"),new Choice("pt","Português"),new Choice("it","Italiano")};
         LanguageBox.DisplayMemberPath="Label"; LanguageBox.SelectedValuePath="Value"; LanguageBox.SelectedValue=settings.Language;
         var devices=AudioCapture.Devices().Select(d=>new Choice(d.Id.ToString(),d.Name)).ToList();
@@ -68,6 +76,17 @@ public partial class MainWindow : Window
         };
     }
 
+    private void OpenHistory(object sender,RoutedEventArgs e)
+    {
+        if(historyWindow is null)
+        {
+            historyWindow=new(history,settings,Save) { Owner=this };
+            historyWindow.Closed+=(_,_)=>historyWindow=null;
+            historyWindow.Show();
+        }
+        else historyWindow.Activate();
+    }
+
     private void ShowSettings() { Show(); WindowState=WindowState.Normal; Activate(); }
     private void HideSettings(object sender,RoutedEventArgs e) { CancelHotkeyCapture(); Hide(); }
     protected override void OnClosing(CancelEventArgs e)
@@ -79,6 +98,8 @@ public partial class MainWindow : Window
     {
         if(closing)return;
         closing=true;
+        historyTimer.Stop();
+        historyWindow?.Close();
         Cancel();
         while(busy) await Task.Delay(50);
         output.Dispose(); audio.Dispose(); recognizer.Dispose(); hotkey?.Dispose(); tray.Dispose(); overlay.Close();
@@ -92,6 +113,7 @@ public partial class MainWindow : Window
         {
             observation?.Cancel(); pending=null; last="";
             target=InsertionTarget.Capture();
+            historyTicket=history.Enabled?history.Begin(target?.PermitsHistory()==true):null;
             try
             {
                 if(MicrophoneBox.SelectedValue is not string device || !int.TryParse(device,out int id))
@@ -110,6 +132,7 @@ public partial class MainWindow : Window
         if(audio.HasInterrupted(captureId)) { CaptureInterrupted(captureId,null); return; }
         recording=false; busy=true; hotkey?.SetEscapeEnabled(false); DictateButton.Content="Dictar";
         var token=work?.Token??CancellationToken.None;
+        var ticket=historyTicket; historyTicket=null;
         StatusText.Text="Transcribiendo…"; overlay.Render("Transcribiendo localmente…");
         try
         {
@@ -126,6 +149,8 @@ public partial class MainWindow : Window
             if(settings.AutoInsert && target is not null)
             {
                 var outcome=await target.PasteAsync(result,settings.LearnCorrections,token);
+                token.ThrowIfCancellationRequested();
+                if(ticket is not null) history.Record(result,ticket,target.PermitsHistory());
                 if(outcome.Outcome==PasteOutcome.Inserted)
                 {
                     StatusText.Text="Texto insertado.";
@@ -138,7 +163,9 @@ public partial class MainWindow : Window
                     :"No se insertó automáticamente. Puedes copiar el texto.";
                 StatusText.Text=message; overlay.Render(message,last,copy:true);
             }
-            else { StatusText.Text="Texto listo."; overlay.Render("Texto listo para copiar.",last,copy:true); }
+            else {
+                if(ticket is not null) history.Record(result,ticket,target?.PermitsHistory()==true);
+                StatusText.Text="Texto listo."; overlay.Render("Texto listo para copiar.",last,copy:true); }
         }
         catch(OperationCanceledException) { overlay.Hide(); StatusText.Text="Cancelado."; }
         catch(Exception ex) { StatusText.Text=ex.Message; overlay.Render(ex.Message,last.Length==0?null:last,copy:last.Length>0); }
@@ -162,7 +189,7 @@ public partial class MainWindow : Window
     }
     private async void Cancel()
     {
-        observation?.Cancel(); pending=null; work?.Cancel();
+        observation?.Cancel(); pending=null; work?.Cancel(); historyTicket=null;
         if(recording)
         {
             recording=false; busy=true; hotkey?.SetEscapeEnabled(false);
@@ -176,7 +203,7 @@ public partial class MainWindow : Window
     {
         // Ignore late events from earlier recordings or an intentional stop/cancel.
         if(!recording || captureId!=id) return;
-        recording=false; busy=true; captureId=Guid.Empty;
+        recording=false; busy=true; captureId=Guid.Empty; historyTicket=null;
         work?.Cancel();
         hotkey?.SetEscapeEnabled(false);
         output.End();

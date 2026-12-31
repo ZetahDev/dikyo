@@ -46,3 +46,5 @@ CI runs the native engine on Windows with synthetic Spanish and English speech, 
 Durante la grabación, **Esc** cancela el dictado y se libera al detenerlo. Por defecto se conserva un 15 % del volumen de salida multimedia anterior; puedes cambiarlo o desactivarlo en Configuración. Se restaura al terminar o cancelar, salvo que hayas ajustado el nivel manualmente. No se modifica el micrófono.
 
 Si se interrumpe el micrófono o no llegan buffers durante tres segundos, se descarta la grabación, se libera Esc y se restaura el volumen sin esperar el límite de cinco minutos.
+
+Historial de texto opcional: desactivado de fábrica, retención 24 h / 7 d / 30 d, máximo 200 dictados y 1 MiB. El historial queda en LocalAppData del usuario; no se almacenan grabaciones, campos protegidos o no verificables ni patrones de credenciales. Para información privada mantenlo desactivado. Desactivarlo borra los registros.

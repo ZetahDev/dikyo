@@ -17,6 +17,8 @@ public sealed class UserSettings
     public bool Sound { get; set; } = true;
     public bool DuckAudio { get; set; } = true;
     public int DuckPercent { get; set; } = 15;
+    public bool HistoryEnabled { get; set; }
+    public int HistoryRetentionDays { get; set; } = 7;
     public bool LearnCorrections { get; set; }
     public int ObservationSeconds { get; set; } = 30;
     public uint HotKeyModifiers { get; set; } = 0x0001 | 0x0002; // Alt + Ctrl
