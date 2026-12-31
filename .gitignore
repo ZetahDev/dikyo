@@ -8,3 +8,11 @@ Vendor/tinyasr/
 .swiftpm/xcode/package.xcworkspace/xcuserdata/
 
 .swiftpm/
+
+# Native Windows development output
+Vendor/tinyasr-windows/
+Windows/.native/
+Windows/**/bin/
+Windows/**/obj/
+Windows/**/.vs/
+Windows/**/TestResults/

@@ -1,0 +1,33 @@
+name: Windows native
+on:
+  push:
+    branches: [main, feat/windows-native]
+    paths: ['Windows/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['Windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build pinned TinyASR engine and verify models
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          ./Windows/Bootstrap.ps1
+      - name: Build and run native smoke tests
+        run: dotnet run --project Windows/Dikyo.Windows.Tests -c Release
+      - name: Publish x64 Windows package
+        run: dotnet publish Windows/Dikyo.Windows -c Release -r win-x64 --self-contained false -o dist/windows-x64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Dikyo-Windows-x64
+          path: dist/windows-x64/
+          if-no-files-found: error
