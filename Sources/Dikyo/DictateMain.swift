@@ -164,6 +164,7 @@ struct DictateMain {
             } catch { fputs(error.localizedDescription + "\n", stderr); exit(1) }
             return
         }
+        let app = NSApplication.shared
         guard let instanceLock = AppInstanceLock() else {
             let existing = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
                 .first { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
@@ -176,7 +177,6 @@ struct DictateMain {
             }
             return
         }
-        let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
         withExtendedLifetime((delegate, instanceLock)) { app.run() }
