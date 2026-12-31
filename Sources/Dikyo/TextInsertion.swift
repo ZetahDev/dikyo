@@ -3,7 +3,7 @@ import ApplicationServices
 import os
 
 enum InsertionResult: String {
-    case inserted, unverified, noPermission, noField, focusChanged, secureField, disabled, eventUnavailable
+    case inserted, unverified, noPermission, noField, focusChanged, secureField, disabled, eventUnavailable, clipboardUnavailable, clipboardRestoreFailed
     var message: String {
         switch self {
         case .inserted: return "Texto insertado"
@@ -14,6 +14,8 @@ enum InsertionResult: String {
         case .secureField: return "El campo está protegido"
         case .disabled: return "Inserción automática desactivada"
         case .eventUnavailable: return "No se pudo insertar el texto"
+        case .clipboardUnavailable: return "Protegí tu portapapeles. Puedes copiar el dictado."
+        case .clipboardRestoreFailed: return "No pude restaurar el portapapeles. Revisa tu contenido anterior."
         }
     }
 }
@@ -126,9 +128,19 @@ struct InsertionTarget {
 
         // A successful AXSelectedText setter is not evidence of insertion: some
         // web and custom text editors return success but silently ignore it.
-        // Use the actual Cmd+V action; keep the transcript on the clipboard.
+        // Use a real Cmd+V without retaining the transcript in the user's clipboard.
         let before = Self.textSnapshot(finalFocus)
-        Self.copy(text)
+        guard let clipboard = TemporaryClipboard.begin(text: text) else {
+            return report(.clipboardUnavailable)
+        }
+        func finish(_ result: InsertionResult) -> InsertionResult {
+            let restoration = clipboard.restore()
+            return report(restoration == .failed ? .clipboardRestoreFailed : result)
+        }
+        guard isCurrent(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let pasteFocus = Self.focused(pid), CFEqual(finalFocus, pasteFocus), !Self.isSecure(pasteFocus) else {
+            return finish(.focusChanged)
+        }
         down.flags = .maskCommand
         up.flags = .maskCommand
         down.post(tap: .cghidEventTap)
@@ -148,10 +160,10 @@ struct InsertionTarget {
                    let scope = CorrectionScope.make(field: value, inserted: text) {
                     onVerified(scope)
                 }
-                return report(.inserted)
+                return finish(.inserted)
             }
         }
-        return report(.unverified)
+        return finish(.unverified)
     }
 
     @MainActor
